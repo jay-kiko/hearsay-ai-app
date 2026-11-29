@@ -380,7 +380,7 @@ export default function App() {
         brandContextNames,
         accessCode,
       });
-      update({ personas: generated.map(p => ({ ...p, selected: true, expanded: false })) });
+      update({ personas: generated.map(p => ({ ...p, selected: true, expanded: true })) });
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
         lockOut(e.message);
@@ -585,7 +585,7 @@ export default function App() {
         market: state.market,
         accessCode,
       });
-      update({ personas: [...personas, { ...persona, selected: true, expanded: false }], addingPersona: false });
+      update({ personas: [...personas, { ...persona, selected: true, expanded: true }], addingPersona: false });
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
         lockOut(e.message);
@@ -729,6 +729,7 @@ export default function App() {
           competitorDiagnosis={analysisResult.competitorDiagnosis}
           opportunities={analysisResult.opportunities}
           radar={analysisResult.radar}
+          insightsNote={analysisResult.insightsNote}
           onGoHome={goHome}
         />
       )}

@@ -359,7 +359,7 @@ function StepPersonas({ personas, addingPersona, personasLoading, personasError,
       <h2 className="text-[30px] tracking-[-0.02em] font-bold mb-2">We generated {selectedCount} buyer personas</h2>
       <p className="text-[15.5px] text-[#777] mb-7 max-w-[620px]">These represent the people who'd ask AI about your category. Adjust, remove, or add custom personas — up to 15.</p>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px]">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px] items-start">
         {personas.map(p => (
           <div key={p.id} onClick={() => onExpandPersona(p.id)} className="bg-white border border-[#ECECEC] rounded-[15px] p-[18px] cursor-pointer hover:border-[#D5D5D5] transition-colors">
             <div className="flex items-start gap-[13px]">
@@ -376,12 +376,22 @@ function StepPersonas({ personas, addingPersona, personasLoading, personasError,
               </div>
             </div>
             {p.expanded && (
-              <div className="mt-[14px] pt-[14px] border-t border-[#F0F0F0] flex flex-col gap-[9px]">
+              <div id={`persona-${p.id}-details`} className="mt-[14px] pt-[14px] border-t border-[#F0F0F0] flex flex-col gap-[9px]">
                 <div className="text-[12.5px] text-[#666] leading-relaxed"><strong className="text-[#444]">Role · </strong>{p.role}</div>
                 <div className="text-[12.5px] text-[#666] leading-relaxed"><strong className="text-[#444]">Pain points · </strong>{p.pains}</div>
                 <div className="text-[12.5px] text-[#666] leading-relaxed"><strong className="text-[#444]">Decision criteria · </strong>{p.criteria}</div>
               </div>
             )}
+            <button
+              type="button"
+              onClick={e => { e.stopPropagation(); onExpandPersona(p.id); }}
+              aria-expanded={p.expanded}
+              aria-controls={`persona-${p.id}-details`}
+              className="mt-3 flex items-center gap-1.5 bg-transparent border-none p-0 text-[12.5px] font-semibold text-[#2D6AE0] cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2D6AE0]"
+            >
+              {p.expanded ? 'Hide details' : 'Click for details'}
+              <span aria-hidden="true" className={`text-[10px] transition-transform ${p.expanded ? 'rotate-180' : ''}`}>▼</span>
+            </button>
           </div>
         ))}
       </div>

@@ -183,12 +183,24 @@ export interface Sources {
   coverageNote?: string | null;
 }
 
+// A weighted average as a receipt: sum(count × points) ÷ divisor = result.
+// `unit` is the singular noun being counted ("answer").
+export interface Receipt {
+  unit: string;
+  lines: { label: string; count: number; points: number; subtotal: number }[];
+  total: number;
+  divisor: number;
+  result: number;
+}
+
 // How a score was worked out, from the same numbers the API scored with.
 export interface ScoreDetail {
   measures: string;
   calculation: string[];
   rowsTitle: string;
   rows: { label: string; value: string }[];
+  // Present for scores that are a weighted average of counts; absent in older reports.
+  receipt?: Receipt | null;
 }
 
 export interface ScoreComponent {
@@ -239,6 +251,8 @@ export interface AnalysisResult {
   opportunities: Opportunity[];
   radar: RadarCategory[];
   headline?: HeadlineBreakdown | null;
+  // Set when the recommendations are empty because that step failed or ran out of time.
+  insightsNote?: string | null;
 }
 
 export interface DetectResult {

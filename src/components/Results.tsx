@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Competitor, CompetitorDiagnosis, HeadlineBreakdown, Opportunity, Persona, PersonaOpportunity, PersonaResult, Product, Overview, RadarCategory, ScoreComponent, ScoreDetail, Sources, SourceIntel, SourceQuery, Sentiment } from '../types';
+import type { Competitor, CompetitorDiagnosis, HeadlineBreakdown, Opportunity, Persona, PersonaOpportunity, PersonaResult, Product, Overview, RadarCategory, Receipt, ScoreComponent, ScoreDetail, Sources, SourceIntel, SourceQuery, Sentiment } from '../types';
 import { groupUnlisted, topProducts } from '../products';
 import { buildReportCsv, downloadCsv } from '../csv';
 
@@ -17,6 +17,7 @@ interface ResultsProps {
   competitorDiagnosis: CompetitorDiagnosis;
   opportunities: Opportunity[];
   radar: RadarCategory[];
+  insightsNote?: string | null;
   onGoHome: () => void;
 }
 
@@ -116,11 +117,31 @@ function PersonaVisibilityTable({ personas, results }: { personas: Persona[]; re
   );
 }
 
+// Splits a label into at most `maxLines` lines of roughly `maxChars`, breaking
+// on spaces and ellipsising what doesn't fit, so SVG text never runs past its slot.
+function wrapLabel(text: string, maxChars: number, maxLines = 2): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if (cur && (cur + ' ' + w).length > maxChars) { lines.push(cur); cur = w; } else { cur = cur ? cur + ' ' + w : w; }
+  }
+  if (cur) lines.push(cur);
+  const clip = (l: string) => (l.length > maxChars ? l.slice(0, Math.max(1, maxChars - 1)) + '…' : l);
+  if (lines.length <= maxLines) return lines.map(clip);
+  const kept = lines.slice(0, maxLines);
+  kept[maxLines - 1] = clip(kept[maxLines - 1] + ' …');
+  return kept.map(clip);
+}
+
 function CompetitorBarChart({ products }: { products: Product[] }) {
   const data = topProducts(groupUnlisted(products), 6, false);
-  const W = 560, H = 250, padT = 26, padB = 44, x0 = 26;
+  const W = 560, H = 270, padT = 26, padB = 62, x0 = 30, x1 = W - 10;
   const max = Math.max(1, ...data.map(d => d.count));
-  const innerW = W - x0 - 20, bw = 60, gap = data.length > 1 ? (innerW - data.length * bw) / (data.length - 1) : 0, chartH = H - padT - padB;
+  // Each bar owns an equal slot; labels wrap inside the slot so neighbours never overlap
+  // and the first/last labels stay inside the viewBox.
+  const slot = (x1 - x0) / Math.max(1, data.length), bw = Math.min(60, slot * 0.7), chartH = H - padT - padB;
+  const maxChars = Math.max(6, Math.floor(slot / 6.4));
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * max));
 
   return (
@@ -129,18 +150,22 @@ function CompetitorBarChart({ products }: { products: Product[] }) {
         const y = padT + chartH - (g / max) * chartH;
         return (
           <g key={i}>
-            <line x1={x0} y1={y} x2={W - 20} y2={y} stroke="#EDEDED" />
+            <line x1={x0} y1={y} x2={x1} y2={y} stroke="#EDEDED" />
             <text x={x0 - 6} y={y + 3} fontSize="10" fill="#BBB" textAnchor="end">{g}</text>
           </g>
         );
       })}
       {data.map((d, i) => {
-        const bh = (d.count / max) * chartH, x = x0 + i * (bw + gap), y = padT + chartH - bh;
+        const cx = x0 + slot * i + slot / 2, bh = (d.count / max) * chartH, y = padT + chartH - bh;
+        const lines = wrapLabel(d.name, maxChars);
         return (
           <g key={d.name}>
-            <rect x={x} y={y} width={bw} height={bh} rx={8} fill={d.isBrand ? ACCENT : '#D7DEE9'} />
-            <text x={x + bw / 2} y={y - 9} fontSize="13" fontWeight="700" fill={d.isBrand ? ACCENT : '#9A9A9A'} textAnchor="middle">{d.count}</text>
-            <text x={x + bw / 2} y={H - padB + 22} fontSize="11.5" fill={d.isBrand ? '#1b1b1b' : '#888'} fontWeight={d.isBrand ? 700 : 500} textAnchor="middle">{d.name}</text>
+            <title>{d.name}</title>
+            <rect x={cx - bw / 2} y={y} width={bw} height={bh} rx={8} fill={d.isBrand ? ACCENT : '#D7DEE9'} />
+            <text x={cx} y={y - 9} fontSize="13" fontWeight="700" fill={d.isBrand ? ACCENT : '#9A9A9A'} textAnchor="middle">{d.count}</text>
+            <text x={cx} y={padT + chartH + 18} fontSize="11.5" fill={d.isBrand ? '#1b1b1b' : '#888'} fontWeight={d.isBrand ? 700 : 500} textAnchor="middle">
+              {lines.map((l, li) => <tspan key={li} x={cx} dy={li === 0 ? 0 : 14}>{l}</tspan>)}
+            </text>
           </g>
         );
       })}
@@ -232,7 +257,7 @@ function RadarChart({ data }: { data: RadarCategory[] }) {
   }
 
   const n = data.length;
-  const cx = 110, cy = 110, r = 80;
+  const W = 380, H = 250, cx = W / 2, cy = H / 2, r = 78;
 
   const toXY = (angle: number, radius: number) => ({
     x: cx + radius * Math.sin(angle),
@@ -246,7 +271,7 @@ function RadarChart({ data }: { data: RadarCategory[] }) {
   const polyPoints = dataPoints.map(p => `${p.x},${p.y}`).join(' ');
 
   return (
-    <svg viewBox="0 0 220 220" className="w-full max-w-[220px] mx-auto block">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full max-w-[380px] mx-auto block">
       {rings.map(ring => (
         <polygon
           key={ring}
@@ -263,10 +288,16 @@ function RadarChart({ data }: { data: RadarCategory[] }) {
         <circle key={i} cx={p.x} cy={p.y} r="4" fill="#2D6AE0" />
       ))}
       {data.map((d, i) => {
-        const pos = toXY(angles[i], r + 18);
+        // Labels sit outside the ring, anchored away from the centre so they grow
+        // outward (never across the chart) and wrap to two lines instead of clipping.
+        const pos = toXY(angles[i], r + 12), sx = Math.sin(angles[i]), cyc = Math.cos(angles[i]);
+        const anchor = Math.abs(sx) < 0.2 ? 'middle' : sx > 0 ? 'start' : 'end';
+        const lines = wrapLabel(d.name, 18);
+        const top = cyc > 0.5 ? -(lines.length - 1) * 11 : cyc < -0.5 ? 8 : -(lines.length - 1) * 5.5 + 3;
         return (
-          <text key={d.name} x={pos.x} y={pos.y} textAnchor="middle" dominantBaseline="middle" fontSize="9" fill="#888" fontFamily="sans-serif">
-            {d.name}
+          <text key={d.name} x={pos.x} y={pos.y + top} textAnchor={anchor} fontSize="10.5" fill="#777" fontFamily="sans-serif">
+            {lines.join(' ') !== d.name && <title>{d.name}</title>}
+            {lines.map((l, li) => <tspan key={li} x={pos.x} dy={li === 0 ? 0 : 11}>{l}</tspan>)}
           </text>
         );
       })}
@@ -292,17 +323,56 @@ function PersonaOpportunityBadge({ opportunity }: { opportunity: PersonaOpportun
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
+// Itemised like a bill: each line shows count × points = subtotal, then the
+// total and the division, so the sum can be followed top to bottom.
+function ReceiptTable({ title, receipt }: { title: string; receipt: Receipt }) {
+  const n = (count: number) => `${count} ${receipt.unit}${count === 1 ? '' : 's'}`;
+  const fmt = (x: number) => x.toLocaleString('en-US');
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse tabular-nums text-[13px]">
+        <thead>
+          <tr className="text-[11.5px] uppercase tracking-[0.04em] text-[#999]">
+            <th className="text-left font-semibold pb-1.5">{title}</th>
+            <th className="text-right font-semibold pb-1.5 pl-3">Points each</th>
+            <th className="text-right font-semibold pb-1.5 pl-3">Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+          {receipt.lines.map(l => (
+            <tr key={l.label} className="border-t border-[#E6E9EE]">
+              <td className="py-1.5 text-[#1b1b1b]">{l.label} <span className="text-[#777]">· {n(l.count)}</span></td>
+              <td className="py-1.5 pl-3 text-right">× {fmt(l.points)}</td>
+              <td className="py-1.5 pl-3 text-right text-[#1b1b1b]">{fmt(l.subtotal)}</td>
+            </tr>
+          ))}
+          <tr className="border-t border-[#C9CFD8]">
+            <td className="pt-2 text-[#1b1b1b]">Total <span className="text-[#777]">· {n(receipt.divisor)}</span></td>
+            <td />
+            <td className="pt-2 pl-3 text-right text-[#1b1b1b]">{fmt(receipt.total)}</td>
+          </tr>
+          <tr className="font-semibold text-[#1b1b1b]">
+            <td className="pt-1" colSpan={2}>Score · {fmt(receipt.total)} ÷ {fmt(receipt.divisor)}</td>
+            <td className="pt-1 pl-3 text-right">{receipt.result}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 // Shared look for "How it's calculated" panels.
 function Working({ details, contribution }: { details: ScoreDetail; contribution: React.ReactNode }) {
   return (
     <div className="mt-3 rounded-[12px] bg-[#F7F8FA] px-4 py-3.5 flex flex-col gap-3 text-[13px] text-[#555] leading-relaxed">
       <p className="m-0">{details.measures}</p>
-      {details.calculation.length > 0 && (
+      {details.receipt && <ReceiptTable title={details.rowsTitle} receipt={details.receipt} />}
+      {!details.receipt && details.calculation.length > 0 && (
         <div className="flex flex-col gap-0.5 font-medium text-[#1b1b1b] tabular-nums">
           {details.calculation.map((line, i) => <div key={i}>{line}</div>)}
         </div>
       )}
-      {details.rows.length > 0 && (
+      {!details.receipt && details.rows.length > 0 && (
         <div>
           <div className="text-[11.5px] font-semibold uppercase tracking-[0.04em] text-[#999] mb-1.5">{details.rowsTitle}</div>
           <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 m-0 tabular-nums">
@@ -763,7 +833,7 @@ function TabPanel({ active, children }: { active: boolean; children: React.React
   return <div className={active ? '' : 'hidden print:block'}>{children}</div>;
 }
 
-export function Results({ brand, industry, personas, results, overview, products, sources, scoreBreakdown, headline, competitorDiagnosis, opportunities, radar, onGoHome }: ResultsProps) {
+export function Results({ brand, industry, personas, results, overview, products, sources, scoreBreakdown, headline, competitorDiagnosis, opportunities, radar, insightsNote, onGoHome }: ResultsProps) {
   const selected = personas.filter(p => p.selected);
   const [openResult, setOpenResult] = useState<string | null>(selected[0]?.id ?? null);
   const [tab, setTab] = useState<TabId>('overview');
@@ -831,6 +901,11 @@ export function Results({ brand, industry, personas, results, overview, products
           <span className="text-[13px] text-[#888] ml-1.5">pages behind them</span>
         </div>
       </div>
+      {insightsNote && (
+        <div role="status" className="mb-6 rounded-[12px] border border-[#F0DDB8] bg-[#FBF2E2] px-4 py-3 text-[13.5px] text-[#7A5A1C] leading-relaxed">
+          {insightsNote}
+        </div>
+      )}
 
       {(overview.failedCount > 0 || (overview.failedPrompts ?? 0) > 0) && (
         <div className="bg-[#FBEDE8] border border-[#F0D2C4] rounded-[12px] px-[18px] py-3 text-[13.5px] text-[#8a4530] mb-7">

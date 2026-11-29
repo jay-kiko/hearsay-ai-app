@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Results } from './Results';
 import { NOT_LISTED, groupUnlisted, topProducts } from '../products';
-import type { Persona, PersonaResult, Product, Overview, Sources, ScoreComponent, CompetitorDiagnosis, Opportunity, RadarCategory } from '../types';
+import type { Persona, PersonaResult, Product, Overview, Sources, ScoreComponent, ScoreDetail, CompetitorDiagnosis, Opportunity, RadarCategory } from '../types';
 
 const PERSONA: Persona = {
   id: 'p1',
@@ -89,6 +89,20 @@ function baseProps(overrides: Partial<React.ComponentProps<typeof Results>> = {}
   };
 }
 
+// Long radar labels wrap onto several <tspan> lines, so match the whole <text> element.
+const radarLabel = (name: string) =>
+  screen.getByText((_, el) => el?.tagName.toLowerCase() === 'text' && (el.textContent ?? '').replace(/\s+/g, '') === name.replace(/\s+/g, ''));
+
+describe('Results — when the recommendations are left out', () => {
+  it('says why, and shows nothing when everything came back', () => {
+    const { unmount } = render(<Results {...baseProps({ insightsNote: 'The recommendations took too long this run.' })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('took too long');
+    unmount();
+    render(<Results {...baseProps()} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
 describe('Results — radar chart (dynamic dimensions)', () => {
   it('renders an empty state instead of a chart when radar has no data', () => {
     render(<Results {...baseProps({ radar: [] })} />);
@@ -102,9 +116,9 @@ describe('Results — radar chart (dynamic dimensions)', () => {
       { name: 'Dermatologist Endorsement', score: 60 },
     ];
     render(<Results {...baseProps({ radar })} />);
-    expect(screen.getByText('Ingredient Transparency')).toBeInTheDocument();
-    expect(screen.getByText('Packaging Sustainability')).toBeInTheDocument();
-    expect(screen.getByText('Dermatologist Endorsement')).toBeInTheDocument();
+    expect(radarLabel('Ingredient Transparency')).toBeInTheDocument();
+    expect(radarLabel('Packaging Sustainability')).toBeInTheDocument();
+    expect(radarLabel('Dermatologist Endorsement')).toBeInTheDocument();
     // None of the old hardcoded fixed-axis labels should ever appear.
     expect(screen.queryByText('Technical')).not.toBeInTheDocument();
     expect(screen.queryByText('Enterprise')).not.toBeInTheDocument();
@@ -374,6 +388,30 @@ describe('how each score is calculated', () => {
     rows: [{ name: 'Sentiment', score: 67, weight: 0.1, factor: 0.8, points: 5.36 }],
     notes: ['Ranking and Sentiment count in proportion to Presence.'],
   };
+
+  it('shows a score\'s receipt, itemised, in place of the text working', () => {
+    const withReceipt = {
+      ...sentiment,
+      details: {
+        ...(sentiment.details as ScoreDetail),
+        receipt: {
+          unit: 'answer',
+          lines: [
+            { label: 'Positive', count: 19, points: 100, subtotal: 1900 },
+            { label: 'Neutral', count: 3, points: 50, subtotal: 150 },
+            { label: 'Negative', count: 12, points: 0, subtotal: 0 },
+          ],
+          total: 2050, divisor: 34, result: 60,
+        },
+      },
+    };
+    render(<Results {...baseProps({ scoreBreakdown: [withReceipt], headline })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Sentiment/ }));
+    expect(screen.getByText('2,050 ÷ 34', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('1,900')).toBeInTheDocument();
+    expect(screen.getByText('× 50')).toBeInTheDocument();
+    expect(screen.queryByText('(26 × 100 + 6 × 50 + 11 × 0) ÷ 43 = 67')).not.toBeInTheDocument();
+  });
 
   it('opens a score to show its working and what it adds to the Visibility Score', () => {
     render(<Results {...baseProps({ scoreBreakdown: [sentiment], headline })} />);
