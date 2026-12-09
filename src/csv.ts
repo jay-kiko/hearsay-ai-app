@@ -57,6 +57,8 @@ export function buildSitesCsv(media: MediaPlan, personaTitle: (id: string) => st
     csv += csvRow([s.domain, 'Sold programmatically', s.personaIds.map(personaTitle).join(' | '), s.questions,
       s.sellers.join(' | '), '', '', '', '']);
   }
+  for (const d of media.notProgrammatic ?? []) csv += csvRow([d, 'Not sold programmatically (no ads.txt)', '', '', '', '', '', '', '']);
+  for (const d of media.unchecked ?? []) csv += csvRow([d, "Couldn't check (site blocked us)", '', '', '', '', '', '', '']);
   return csv;
 }
 

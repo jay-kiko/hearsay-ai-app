@@ -270,8 +270,9 @@ describe('Results — Actions', () => {
     expect(screen.getByRole('cell', { name: 'runblog.example' })).toBeInTheDocument();
     expect(screen.getByText('Mediavine, Google, Magnite')).toBeInTheDocument();
     expect(screen.getByText('+2 more')).toBeInTheDocument();
-    expect(screen.getByText(/Not sold programmatically \(no ads.txt\): forum.example/)).toBeInTheDocument();
-    expect(screen.getByText(/Couldn't check \(the site blocked us\): blocked.example/)).toBeInTheDocument();
+    expect(screen.getByText("1 more site isn't sold programmatically · 1 couldn't be checked")).toBeInTheDocument();
+    expect(screen.getByText(/reach them through the GEO actions: forum.example/)).toBeInTheDocument();
+    expect(screen.getByText(/blocked our check: blocked.example/)).toBeInTheDocument();
     expect(screen.getByText('date night ideas')).toBeInTheDocument();
     expect(screen.getByText('Suggested')).toBeInTheDocument();
   });

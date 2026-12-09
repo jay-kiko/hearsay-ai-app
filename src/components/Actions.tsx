@@ -497,11 +497,11 @@ function PublicationsCard({ media, personas, slug, personaTitle }: {
               </tbody>
             </table>
           </div>
-          <p className="text-[12px] text-[#999] mt-3 mb-0 leading-relaxed">
-            Dots, in order: {personas.map(p => p.title).join(', ')}. Filled: that persona's own questions found the site.
-            Ringed: suggested by the research. Each site was checked to load; formats are read from the publisher's own
-            advertise page, never guessed. A title AI answers already name, or buyers' questions already find, does double duty.
-          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[#999] mt-3">
+            <span>Dots: {personas.map(p => p.title).join(' · ')}</span>
+            <span className="flex items-center gap-1.5"><span className="w-[9px] h-[9px] rounded-full bg-[#2D6AE0]" aria-hidden="true" />found by their questions</span>
+            <span className="flex items-center gap-1.5"><span className="w-[9px] h-[9px] rounded-full border-2 border-[#2D6AE0]" aria-hidden="true" />suggested</span>
+          </div>
           <button type="button" onClick={() => downloadCsv(`${slug}-publications.csv`, buildPublicationsCsv(pubs, personaTitle))}
             className="mt-3 bg-white border border-[#DADADA] text-[#444] rounded-[10px] px-4 py-2.5 text-[13.5px] font-semibold cursor-pointer hover:bg-[#F8F8F8] print:hidden">Export publications</button>
         </>
@@ -518,6 +518,8 @@ function WhereView({ brief, brand, personas, personaTitle }: { brief: ActionsBri
   }
   const slug = brand.toLowerCase().replace(/\s+/g, '-');
   const programmatic = media.programmatic ?? [];
+  const direct = media.notProgrammatic ?? [];
+  const unchecked = media.unchecked ?? [];
   const foundBy = (ids: string[]) => ids.map(personaTitle).join(', ') || '—';
   return (
     <>
@@ -550,11 +552,17 @@ function WhereView({ brief, brand, personas, personaTitle }: { brief: ActionsBri
       {media.sites.length === 0 && programmatic.length === 0 && (
         <div className={`${card} text-[13.5px] text-[#999]`}>{media.note ?? "None of the sites buyers' questions found sell ads programmatically."}</div>
       )}
-      {(media.notProgrammatic ?? []).length > 0 && (
-        <p className="text-[13px] text-[#999] mt-0 mb-2">Not sold programmatically (no ads.txt): {media.notProgrammatic.join(', ')}. Buy direct, or reach them through the GEO actions.</p>
-      )}
-      {(media.unchecked ?? []).length > 0 && (
-        <p className="text-[13px] text-[#999] mt-0 mb-4">Couldn't check (the site blocked us): {media.unchecked.join(', ')}.</p>
+      {direct.length + unchecked.length > 0 && (
+        // One line by default: these sites have nothing to buy programmatically.
+        // The full list is here and in Export sites.
+        <details className="text-[13px] text-[#999] mt-0 mb-4">
+          <summary className="cursor-pointer hover:text-[#666]">
+            {[direct.length > 0 && `${direct.length} more ${direct.length === 1 ? "site isn't" : "sites aren't"} sold programmatically`,
+              unchecked.length > 0 && `${unchecked.length} couldn't be checked`].filter(Boolean).join(' · ')}
+          </summary>
+          {direct.length > 0 && <p className="mt-2 mb-1">No ads.txt, so buy direct or reach them through the GEO actions: {direct.join(', ')}.</p>}
+          {unchecked.length > 0 && <p className="mt-1 mb-0">The site blocked our check: {unchecked.join(', ')}.</p>}
+        </details>
       )}
       {brief.topics.length > 0 && (
         <div className={card}>
@@ -571,7 +579,7 @@ function WhereView({ brief, brand, personas, personaTitle }: { brief: ActionsBri
       )}
       {media.publications !== undefined && <PublicationsCard media={media} personas={personas} slug={slug} personaTitle={personaTitle} />}
       <div className="flex gap-2.5 flex-wrap print:hidden">
-        {media.sites.length + programmatic.length > 0 && (
+        {media.sites.length + programmatic.length + direct.length + unchecked.length > 0 && (
           <button type="button" onClick={() => downloadCsv(`${slug}-media-sites.csv`, buildSitesCsv(media, personaTitle))}
             className="bg-white border border-[#DADADA] text-[#444] rounded-[10px] px-4 py-2.5 text-[13.5px] font-semibold cursor-pointer hover:bg-[#F8F8F8]">Export sites</button>
         )}
