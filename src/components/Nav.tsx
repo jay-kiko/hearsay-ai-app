@@ -15,14 +15,13 @@ function scrollTo(id: string) {
 interface NavProps {
   screen: Screen;
   onGoHome: () => void;
-  onOpenSettings: () => void;
   onFocusSearch: () => void;
   onOpenHistory: () => void;
   // The access code has no runs left: no new analysis, reports only.
   viewOnly?: boolean;
 }
 
-export function Nav({ screen, onGoHome, onOpenSettings, onFocusSearch, onOpenHistory, viewOnly = false }: NavProps) {
+export function Nav({ screen, onGoHome, onFocusSearch, onOpenHistory, viewOnly = false }: NavProps) {
   const isHome = screen === 'home';
   const showWizardNav = screen !== 'home';
 
@@ -73,7 +72,6 @@ export function Nav({ screen, onGoHome, onOpenSettings, onFocusSearch, onOpenHis
             className={`text-[12.5px] sm:text-sm bg-transparent border-0 cursor-pointer px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px] hover:text-[#141414] hover:bg-[#F4F4F4] transition-colors ${screen === 'history' ? 'text-[#141414] font-semibold' : 'text-[#5A5A5A]'}`}>
             Your reports
           </button>
-          <span onClick={onOpenSettings} className="text-[12.5px] sm:text-sm text-[#5A5A5A] cursor-pointer px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px] hover:text-[#141414] hover:bg-[#F4F4F4] transition-colors">Settings</span>
         </div>
       )}
     </nav>

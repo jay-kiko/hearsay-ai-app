@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Results } from './Results';
+import { reportFileName } from '../reportFileName';
 import { NOT_LISTED, groupUnlisted, topProducts } from '../products';
 import type { Persona, PersonaResult, Product, Overview, Sources, ScoreComponent, ScoreDetail, CompetitorDiagnosis, RadarCategory, ActionsBrief, Gap } from '../types';
 
@@ -302,6 +303,12 @@ describe('Results — Actions', () => {
     expect(screen.queryByText('Relevant publications')).not.toBeInTheDocument();
   });
 
+  it('names the PDF brand, country, date', () => {
+    const on = new Date(2026, 11, 9);
+    expect(reportFileName('Resorts World Sentosa', 'Singapore', on)).toBe('Resorts_World_Sentosa_Singapore_120926_kiko_visibility_report');
+    expect(reportFileName('Hermès & Co.', '', on)).toBe('Hermes_Co_120926_kiko_visibility_report');
+  });
+
   it('prints a KIKO report from the same figures the screen shows', () => {
     render(<Results {...baseProps({ market: 'Singapore', actions: BRIEF })} />);
     expect(document.querySelector('.print-report')).toBeNull(); // only while printing
@@ -311,8 +318,14 @@ describe('Results — Actions', () => {
     expect(report.parentElement).toBe(document.body); // outside #root, which print hides
     expect(report.textContent).toContain('Acme · Widgets · Singapore');
     expect(report.textContent).toContain('Competitive leaderboard');
+    expect(report.textContent).toContain('100%'); // share arrives as a whole percent, printed as-is
+    expect(report.textContent).not.toContain('10000%');
     expect(report.textContent).toContain('Visibility heatmap');
     expect(report.textContent).toContain(`Worth +${GAP.worthLow} to +${GAP.worthHigh} points.`);
+    expect(document.title).toMatch(/^Acme_Singapore_\d{6}_kiko_visibility_report$/);
+    act(() => { window.dispatchEvent(new Event('afterprint')); });
+    expect(document.querySelector('.print-report')).toBeNull();
+    expect(document.title).not.toContain('kiko_visibility_report');
   });
 
   it('feeds the Biggest Opportunity card from the top gap', () => {

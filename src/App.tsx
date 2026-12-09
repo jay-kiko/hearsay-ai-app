@@ -11,8 +11,6 @@ import { Wizard } from './components/Wizard';
 import { Running } from './components/Running';
 import { Results } from './components/Results';
 import { History } from './components/History';
-import { Settings } from './components/Settings';
-import { Activation } from './components/Activation';
 import { AccessGate } from './components/AccessGate';
 import { AdminLogin } from './components/AdminLogin';
 import { AdminCodes } from './components/AdminCodes';
@@ -282,7 +280,8 @@ export default function App() {
     closeStream();
     setRunError(null);
     setLiveResults(report.personaResults);
-    setAnalysisResult(report.result);
+    // A saved report holds the result as the API sent it: same conversion as a live run.
+    setAnalysisResult(normalizeResult(report.result));
     setJobId(null);
     setStoredAnswers(report.answers);
     update({
@@ -701,7 +700,6 @@ export default function App() {
     onPrevStep: () => update({ step: Math.max(1, step - 1) }),
     onGoHome: goHome,
     onOpenHistory: () => update({ screen: 'history' }),
-    onOpenSettings: () => update({ screen: 'settings' }),
     onLaunch: launchAnalysis,
   };
 
@@ -743,7 +741,6 @@ export default function App() {
       <Nav
         screen={screen}
         onGoHome={viewOnly ? openHistory : goHome}
-        onOpenSettings={() => update({ screen: 'settings' })}
         onFocusSearch={focusSearch}
         onOpenHistory={openHistory}
         viewOnly={viewOnly}
@@ -805,14 +802,9 @@ export default function App() {
         />
       )}
 
-      {screen === 'activation' && (
-        <Activation brand={brand} sitelist={analysisResult?.sitelist ?? []} onBack={() => update({ screen: 'results' })} />
-      )}
-
       {screen === 'history' && (
         <History accessCode={accessCode} viewOnly={viewOnly} onOpen={openStoredReport} onGoHome={goHome} />
       )}
-      {screen === 'settings' && <Settings />}
     </div>
   );
 }

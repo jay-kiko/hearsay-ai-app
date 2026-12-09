@@ -1,4 +1,4 @@
-export type Screen = 'home' | 'wizard' | 'running' | 'results' | 'history' | 'settings' | 'activation';
+export type Screen = 'home' | 'wizard' | 'running' | 'results' | 'history';
 export type RunStatus = 'waiting' | 'running' | 'done' | 'error';
 export type Sentiment = 'Positive' | 'Neutral' | 'Negative';
 

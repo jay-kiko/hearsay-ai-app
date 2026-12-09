@@ -59,7 +59,6 @@ interface WizardProps {
   onPrevStep: () => void;
   onGoHome: () => void;
   onOpenHistory: () => void;
-  onOpenSettings: () => void;
   onLaunch: () => void;
 }
 

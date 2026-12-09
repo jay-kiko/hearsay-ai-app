@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import kikologo from '../assets/kiko-logo.png';
 import { personaStats } from '../personaStats';
+import { reportFileName } from '../reportFileName';
 import type { ActionsBrief, CompetitorDiagnosis, HeadlineBreakdown, Overview, Persona, PersonaResult, Product, Sources } from '../types';
 
 // The "Export PDF" document: a letter-size report in the KIKO layout, printed
@@ -139,16 +140,25 @@ function heat(x: number): { bg: string; fg: string; bold: boolean } {
 // too), so the screen DOM never carries a second copy of the report.
 export function PrintReport(props: PrintReportProps) {
   const [printing, setPrinting] = useState(false);
+  const { brand, market, preparedOn } = props;
   useEffect(() => {
-    const before = () => flushSync(() => setPrinting(true));
-    const after = () => setPrinting(false);
+    let title = document.title;
+    const before = () => {
+      title = document.title;
+      document.title = reportFileName(brand, market, preparedOn ?? new Date());
+      flushSync(() => setPrinting(true));
+    };
+    const after = () => {
+      document.title = title;
+      setPrinting(false);
+    };
     window.addEventListener('beforeprint', before);
     window.addEventListener('afterprint', after);
     return () => {
       window.removeEventListener('beforeprint', before);
       window.removeEventListener('afterprint', after);
     };
-  }, []);
+  }, [brand, market, preparedOn]);
   return printing ? createPortal(<ReportPages {...props} />, document.body) : null;
 }
 
@@ -272,7 +282,8 @@ export function ReportPages({ brand, industry, market, personas, results, overvi
           head={['Rank', 'Brand', 'Answers naming it', 'Share of voice']}
           align={['left', 'left', 'right', 'right']}
           highlight={board.findIndex(p => p.isBrand)}
-          rows={board.map(p => [rankOf(p), p.listed === false ? `${p.name} (not on your list)` : p.name, p.count, pct(p.share)])}
+          // share is a whole-number percent by now (App's normalizeResult).
+          rows={board.map(p => [rankOf(p), p.listed === false ? `${p.name} (not on your list)` : p.name, p.count, `${p.share}%`])}
         />
         <P><span style={{ fontSize: 10, color: '#7A808A' }}>Share of voice: each brand's share of all brand mentions in the answers.</span></P>
         {headline && (
