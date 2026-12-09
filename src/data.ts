@@ -1,4 +1,4 @@
-import type { Persona, AIModel, HistoryEntry } from './types';
+import type { Persona, AIModel } from './types';
 
 export const INITIAL_PERSONAS: Persona[] = [
   { id: 'p1', title: 'Enterprise CTO', initials: 'EC', desc: 'Evaluates tools that scale securely and integrate cleanly.', role: 'Owns technology strategy at a 5,000-person organization.', pains: 'Vendor lock-in, lengthy security reviews, integration debt.', criteria: 'SOC 2, SSO, API depth, roadmap stability.', selected: true, expanded: true },
@@ -21,10 +21,3 @@ export const INITIAL_MODELS: AIModel[] = [
   { id: 'deepseek', name: 'DeepSeek', vendor: 'Open-weight model', available: false, enabled: false, badge: 'New', mono: 'DS' },
 ];
 
-export const HISTORY: HistoryEntry[] = [
-  { id: 'h1', date: 'Jun 28, 2026', brand: 'Flowstate', industry: 'Project Management', personas: 8, models: 'Claude', score: '72', scoreColor: '#2D6AE0', status: 'Complete' },
-  { id: 'h2', date: 'Jun 25, 2026', brand: 'Notion', industry: 'Productivity', personas: 6, models: 'Claude', score: '81', scoreColor: '#1E9E6A', status: 'Complete' },
-  { id: 'h3', date: 'Jun 22, 2026', brand: 'Linear', industry: 'Dev Tools', personas: 5, models: 'Claude', score: '68', scoreColor: '#2D6AE0', status: 'Complete' },
-  { id: 'h4', date: 'Jun 19, 2026', brand: 'Figma', industry: 'Design Tools', personas: 8, models: 'Claude', score: '90', scoreColor: '#1E9E6A', status: 'Complete' },
-  { id: 'h5', date: 'Jun 15, 2026', brand: 'Vercel', industry: 'Cloud Hosting', personas: 7, models: 'Claude', score: '77', scoreColor: '#2D6AE0', status: 'Complete' },
-];

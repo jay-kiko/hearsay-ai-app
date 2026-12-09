@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AccessCode, AnalysisResult, AppState, CategoryOption, Persona, PersonaResult } from './types';
+import type { AccessCode, AnalysisResult, AppState, CategoryOption, Persona, PersonaResult, StoredReport } from './types';
 import { INITIAL_PERSONAS, INITIAL_MODELS } from './data';
 import { brandNameFields } from './brandNames';
 import { promptsForRun } from './limits';
 import { DEFAULT_COUNTRY, composeMarket } from './market';
-import { ApiError, checkAccessStatus, detectBrand, expandPersona, generatePersonas, generatePrompts, getCategories, listCodes, mintCodes, revokeCode, startAnalysis, streamAnalysis, suggestSeedPrompt } from './api';
+import { ApiError, checkAccessStatus, detectBrand, expandPersona, generatePersonas, generatePrompts, getAnswers, getCategories, listCodes, mintCodes, openReport, revokeCode, startAnalysis, streamAnalysis, suggestSeedPrompt } from './api';
 import { Nav } from './components/Nav';
 import { Home } from './components/Home';
 import { Wizard } from './components/Wizard';
@@ -24,6 +24,13 @@ const IS_ADMIN_ROUTE = typeof window !== 'undefined' && new URLSearchParams(wind
 // Nothing else about the session (wizard progress, results) is persisted —
 // this app is deliberately ephemeral beyond that one annoyance.
 const SESSION_CODE_KEY = 'hearsay_access_code';
+// Set when the code has no runs left: past reports open, new analyses don't.
+const SESSION_VIEW_ONLY_KEY = 'hearsay_view_only';
+
+// Saved personas carry no initials (the wizard's generator makes them).
+function initialsOf(title: string): string {
+  return title.split(/[\s,/&-]+/).filter(w => /^[A-Za-z0-9]/.test(w)).slice(0, 3).map(w => w[0].toUpperCase()).join('') || '?';
+}
 
 const GATE_STATUS_MESSAGE: Record<string, string> = {
   unknown: 'Access code not found.',
@@ -119,12 +126,31 @@ export default function App() {
   // back on this screen mid-session because a previously-valid code just
   // turned out to be exhausted/revoked/unknown out from under them.
   const [gateNotice, setGateNotice] = useState<string | null>(null);
+  const [viewOnly, setViewOnly] = useState(() => sessionStorage.getItem(SESSION_VIEW_ONLY_KEY) === '1');
+
+  // A code with no runs left still opens the reports it ran.
+  const enterViewOnly = useCallback((code: string) => {
+    sessionStorage.setItem(SESSION_CODE_KEY, code);
+    sessionStorage.setItem(SESSION_VIEW_ONLY_KEY, '1');
+    setAccessCode(code);
+    setUnlocked(true);
+    setViewOnly(true);
+    setState(s => ({ ...s, screen: 'history' }));
+  }, []);
 
   const lockOut = useCallback((message: string) => {
-    sessionStorage.removeItem(SESSION_CODE_KEY);
-    setUnlocked(false);
-    setGateNotice(message);
-  }, []);
+    const hardLock = () => {
+      sessionStorage.removeItem(SESSION_CODE_KEY);
+      sessionStorage.removeItem(SESSION_VIEW_ONLY_KEY);
+      setUnlocked(false);
+      setViewOnly(false);
+      setGateNotice(message);
+    };
+    // Used up mid-session: keep the reports, drop only new runs.
+    checkAccessStatus(accessCode)
+      .then(status => (status === 'exhausted' ? enterViewOnly(accessCode) : hardLock()))
+      .catch(hardLock);
+  }, [accessCode, enterViewOnly]);
 
   const handleSubmitCode = useCallback(async (code: string) => {
     const trimmed = code.trim();
@@ -137,10 +163,16 @@ export default function App() {
     setGateNotice(null);
     try {
       const status = await checkAccessStatus(trimmed);
+      if (status === 'exhausted') {
+        enterViewOnly(trimmed);
+        return;
+      }
       if (status !== 'valid') {
         setGateError(GATE_STATUS_MESSAGE[status] ?? 'This access code is not valid.');
         return;
       }
+      sessionStorage.removeItem(SESSION_VIEW_ONLY_KEY);
+      setViewOnly(false);
       sessionStorage.setItem(SESSION_CODE_KEY, trimmed);
       setAccessCode(trimmed);
       setUnlocked(true);
@@ -149,7 +181,7 @@ export default function App() {
     } finally {
       setGateLoading(false);
     }
-  }, []);
+  }, [enterViewOnly]);
 
   // ── Admin ───────────────────────────────────────────────────────────
   const [adminAuthed, setAdminAuthed] = useState(false);
@@ -228,6 +260,10 @@ export default function App() {
   const [liveResults, setLiveResults] = useState<Record<string, PersonaResult>>({});
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const [runEta, setRunEta] = useState<string | null>(null);
+  // Kept so the report can load each question's other answers on request.
+  const [jobId, setJobId] = useState<string | null>(null);
+  // Every answer of a report opened from "Your reports" (it's all in the saved report).
+  const [storedAnswers, setStoredAnswers] = useState<StoredReport['answers'] | null>(null);
   const runStartedAtRef = useRef<number | null>(null);
 
   const update = useCallback((patch: Partial<AppState>) => setState(s => ({ ...s, ...patch })), []);
@@ -236,6 +272,28 @@ export default function App() {
     closeStreamRef.current?.();
     closeStreamRef.current = null;
   }, []);
+
+  const openHistory = useCallback(() => update({ screen: 'history' }), [update]);
+
+  // Opens a saved report into the same results screen a live run ends on.
+  // Errors propagate to the History screen, which shows them.
+  const openStoredReport = useCallback(async (id: string) => {
+    const report = await openReport(accessCode, id);
+    closeStream();
+    setRunError(null);
+    setLiveResults(report.personaResults);
+    setAnalysisResult(report.result);
+    setJobId(null);
+    setStoredAnswers(report.answers);
+    update({
+      screen: 'results',
+      brand: report.brand,
+      industry: report.industry,
+      competitors: report.competitors,
+      market: report.market ?? '',
+      personas: report.personas.map(p => ({ ...p, desc: p.desc ?? '', initials: initialsOf(p.title), selected: true, expanded: false })),
+    });
+  }, [accessCode, closeStream, update]);
 
   const goHome = useCallback(() => {
     closeStream();
@@ -441,6 +499,8 @@ export default function App() {
     setRunEta(null);
     runStartedAtRef.current = null;
     update({ screen: 'running', runProgress: 0, runStatuses: {} });
+    setJobId(null);
+    setStoredAnswers(null);
 
     try {
       const jobId = await startAnalysis({
@@ -457,6 +517,7 @@ export default function App() {
       });
 
       runStartedAtRef.current = Date.now();
+      setJobId(jobId);
 
       let settledCount = 0;
       closeStreamRef.current = streamAnalysis(jobId, {
@@ -681,12 +742,18 @@ export default function App() {
     <div className="min-h-screen bg-[#FAFAFA]">
       <Nav
         screen={screen}
-        onGoHome={goHome}
+        onGoHome={viewOnly ? openHistory : goHome}
         onOpenSettings={() => update({ screen: 'settings' })}
         onFocusSearch={focusSearch}
+        onOpenHistory={openHistory}
+        viewOnly={viewOnly}
       />
 
-      {screen === 'home' && (
+      {screen === 'home' && viewOnly && (
+        <History accessCode={accessCode} viewOnly onOpen={openStoredReport} onGoHome={openHistory} />
+      )}
+
+      {screen === 'home' && !viewOnly && (
         <Home
           query={query}
           onQuery={v => update({ query: v })}
@@ -727,8 +794,11 @@ export default function App() {
           scoreBreakdown={analysisResult.scoreBreakdown}
           headline={analysisResult.headline}
           competitorDiagnosis={analysisResult.competitorDiagnosis}
-          opportunities={analysisResult.opportunities}
           radar={analysisResult.radar}
+          actions={analysisResult.actions}
+          fetchAnswers={storedAnswers
+            ? personaId => storedAnswers[personaId] ? Promise.resolve(storedAnswers[personaId].prompts) : Promise.reject(new Error('missing'))
+            : jobId ? personaId => getAnswers(jobId, personaId) : undefined}
           insightsNote={analysisResult.insightsNote}
           onGoHome={goHome}
         />
@@ -738,7 +808,9 @@ export default function App() {
         <Activation brand={brand} sitelist={analysisResult?.sitelist ?? []} onBack={() => update({ screen: 'results' })} />
       )}
 
-      {screen === 'history' && <History onGoHome={goHome} />}
+      {screen === 'history' && (
+        <History accessCode={accessCode} viewOnly={viewOnly} onOpen={openStoredReport} onGoHome={goHome} />
+      )}
       {screen === 'settings' && <Settings />}
     </div>
   );

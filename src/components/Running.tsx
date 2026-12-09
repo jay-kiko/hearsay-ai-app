@@ -12,6 +12,9 @@ interface RunningProps {
 
 export function Running({ brand, personas, runStatuses, runProgress, eta, error, onBack }: RunningProps) {
   const selected = personas.filter(p => p.selected);
+  // Progress counts personas. At 100% the server is still checking sources,
+  // scoring, and writing insights and Actions, which can take a minute or two.
+  const building = runProgress >= 100;
 
   if (error) {
     return (
@@ -26,18 +29,22 @@ export function Running({ brand, personas, runStatuses, runProgress, eta, error,
   return (
     <div className="max-w-[620px] mx-auto px-4 sm:px-6 py-16 pb-[110px] animate-fadeUp">
       <div className="text-center mb-10">
-        <h2 className="text-[28px] tracking-[-0.02em] font-bold mb-2">Analyzing {brand}</h2>
-        <p className="text-[15px] text-[#888] mb-6">We're querying each persona and reading every response.</p>
+        <h2 className="text-[28px] tracking-[-0.02em] font-bold mb-2">{building ? 'Building your report' : `Analyzing ${brand}`}</h2>
+        <p className="text-[15px] text-[#888] mb-6" role="status">
+          {building
+            ? 'Every persona is answered. Now checking sources, scoring, and writing insights and actions. This can take a minute or two.'
+            : "We're querying each persona and reading every response."}
+        </p>
         <div className="max-w-[380px] mx-auto">
           <div className="h-2 rounded-full bg-[#ECECEC] overflow-hidden">
             <div
-              className="h-full rounded-full bg-[#2D6AE0] transition-all duration-500 ease-in-out"
+              className={`h-full rounded-full bg-[#2D6AE0] transition-all duration-500 ease-in-out ${building ? 'animate-pulse' : ''}`}
               style={{ width: `${runProgress}%` }}
             />
           </div>
           <div className="flex justify-between mt-2.5 text-[12.5px] text-[#999]">
-            <span>{runProgress}% complete</span>
-            <span>{eta ?? 'Estimating…'}</span>
+            <span>{building ? 'All personas answered' : `${runProgress}% complete`}</span>
+            <span>{building ? 'Finishing up…' : eta ?? 'Estimating…'}</span>
           </div>
         </div>
       </div>

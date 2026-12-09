@@ -1,4 +1,4 @@
-import type { Overview, Persona, PersonaResult, Product } from './types';
+import type { MediaPlan, Overview, Persona, PersonaResult, Product } from './types';
 
 function csvValue(value: string | number): string {
   const str = String(value);
@@ -42,6 +42,27 @@ export function buildReportCsv(args: {
     csv += csvRow([p.title, r.mentioned ? 'Yes' : 'No', r.sentiment, r.vis, r.prompt, r.quote]);
   }
 
+  return csv;
+}
+
+// The media plan's sites, ready for a DSP: one row per site.
+export function buildSitesCsv(media: MediaPlan, personaTitle: (id: string) => string): string {
+  let csv = csvRow(['Site', 'Status', 'Found by questions from', 'Questions', 'Sold through', 'Formats',
+    'CPM low (USD)', 'CPM high (USD)', 'Bid requests']);
+  for (const s of media.sites) {
+    csv += csvRow([s.domain, 'In our ad inventory', s.personaIds.map(personaTitle).join(' | '), s.questions, '',
+      s.formats.join(' | '), s.cpmMin.toFixed(2), s.cpmMax.toFixed(2), s.bidRequests]);
+  }
+  for (const s of media.programmatic) {
+    csv += csvRow([s.domain, 'Sold programmatically', s.personaIds.map(personaTitle).join(' | '), s.questions,
+      s.sellers.join(' | '), '', '', '', '']);
+  }
+  return csv;
+}
+
+export function buildTopicsCsv(topics: { personaId: string; topics: string[] }[], personaTitle: (id: string) => string): string {
+  let csv = csvRow(['Persona', 'Topic']);
+  for (const t of topics) for (const topic of t.topics) csv += csvRow([personaTitle(t.personaId), topic]);
   return csv;
 }
 

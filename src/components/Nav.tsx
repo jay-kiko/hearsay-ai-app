@@ -17,9 +17,12 @@ interface NavProps {
   onGoHome: () => void;
   onOpenSettings: () => void;
   onFocusSearch: () => void;
+  onOpenHistory: () => void;
+  // The access code has no runs left: no new analysis, reports only.
+  viewOnly?: boolean;
 }
 
-export function Nav({ screen, onGoHome, onOpenSettings, onFocusSearch }: NavProps) {
+export function Nav({ screen, onGoHome, onOpenSettings, onFocusSearch, onOpenHistory, viewOnly = false }: NavProps) {
   const isHome = screen === 'home';
   const showWizardNav = screen !== 'home';
 
@@ -44,6 +47,7 @@ export function Nav({ screen, onGoHome, onOpenSettings, onFocusSearch }: NavProp
               </span>
             ))}
           </div>
+          <button type="button" onClick={onOpenHistory} className="text-sm text-[#5A5A5A] bg-transparent border-0 p-0 cursor-pointer hover:text-[#141414] transition-colors">Your reports</button>
           <button
             onClick={onFocusSearch}
             className="bg-[#2D6AE0] text-white border-none rounded-[10px] px-3.5 sm:px-5 py-2 sm:py-[10px] text-[13px] sm:text-sm font-semibold cursor-pointer hover:bg-[#2560d0] transition-colors flex-shrink-0"
@@ -55,13 +59,20 @@ export function Nav({ screen, onGoHome, onOpenSettings, onFocusSearch }: NavProp
 
       {showWizardNav && (
         <div className="flex items-center gap-0.5 sm:gap-1.5">
-          <span onClick={onGoHome} className="text-[12.5px] sm:text-sm text-[#5A5A5A] cursor-pointer px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px] hover:text-[#141414] hover:bg-[#F4F4F4] transition-colors whitespace-nowrap">New Analysis</span>
-          <div className="relative group">
-            <span className="block text-[12.5px] sm:text-sm text-[#5A5A5A] opacity-50 cursor-not-allowed px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px]">History</span>
-            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 whitespace-nowrap rounded-[8px] bg-[#1b1b1b] px-3 py-1.5 text-[12px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 z-10">
-              Coming soon
-            </div>
-          </div>
+          {viewOnly ? (
+            <span className="relative group">
+              <span className="block text-[12.5px] sm:text-sm text-[#5A5A5A] opacity-50 cursor-not-allowed px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px] whitespace-nowrap">New Analysis</span>
+              <span className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 whitespace-nowrap rounded-[8px] bg-[#1b1b1b] px-3 py-1.5 text-[12px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 z-10">
+                No runs left on this code
+              </span>
+            </span>
+          ) : (
+            <span onClick={onGoHome} className="text-[12.5px] sm:text-sm text-[#5A5A5A] cursor-pointer px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px] hover:text-[#141414] hover:bg-[#F4F4F4] transition-colors whitespace-nowrap">New Analysis</span>
+          )}
+          <button type="button" onClick={onOpenHistory}
+            className={`text-[12.5px] sm:text-sm bg-transparent border-0 cursor-pointer px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px] hover:text-[#141414] hover:bg-[#F4F4F4] transition-colors ${screen === 'history' ? 'text-[#141414] font-semibold' : 'text-[#5A5A5A]'}`}>
+            Your reports
+          </button>
           <span onClick={onOpenSettings} className="text-[12.5px] sm:text-sm text-[#5A5A5A] cursor-pointer px-2 sm:px-[14px] py-1.5 sm:py-2 rounded-[9px] hover:text-[#141414] hover:bg-[#F4F4F4] transition-colors">Settings</span>
         </div>
       )}

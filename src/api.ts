@@ -1,4 +1,4 @@
-import type { AccessCode, AccessStatus, AnalysisResult, CategoryOption, Competitor, DetectResult, GeneratedPersona, Persona, PersonaEvent } from './types';
+import type { AccessCode, AccessStatus, AnalysisResult, CategoryOption, Competitor, DetectResult, GeneratedPersona, Persona, PersonaEvent, ReportSummary, StoredPromptAnswers, StoredReport } from './types';
 
 const BASE = import.meta.env.VITE_API_BASE_URL;
 
@@ -290,6 +290,33 @@ export async function startAnalysis(args: {
   if (!res.ok) throw new ApiError(res.status, await parseErrorDetail(res));
   const body = await res.json();
   return body.jobId;
+}
+
+// Every answer to one persona's questions, in the order of each exchange's
+// samples. Only the first per question is in the result; the API keeps the
+// rest while the job is in memory (gone after a server restart: 404).
+export async function getAnswers(jobId: string, personaId: string): Promise<StoredPromptAnswers[]> {
+  const res = await fetch(`${BASE}/api/analysis/${encodeURIComponent(jobId)}/answers?persona=${encodeURIComponent(personaId)}`);
+  if (!res.ok) throw new ApiError(res.status, await parseErrorDetail(res));
+  const body = await res.json();
+  return body.prompts;
+}
+
+// Saved reports for a code, newest first. Works for a code with no runs left.
+export async function listReports(accessCode: string): Promise<ReportSummary[]> {
+  const res = await fetch(`${BASE}/api/reports`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessCode }),
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseErrorDetail(res));
+  return res.json();
+}
+
+export async function openReport(accessCode: string, jobId: string): Promise<StoredReport> {
+  const res = await fetch(`${BASE}/api/reports/open`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessCode, jobId }),
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseErrorDetail(res));
+  return res.json();
 }
 
 export function streamAnalysis(

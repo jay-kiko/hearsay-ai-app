@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { Competitor, CompetitorDiagnosis, HeadlineBreakdown, Opportunity, Persona, PersonaOpportunity, PersonaResult, Product, Overview, RadarCategory, Receipt, ScoreComponent, ScoreDetail, Sources, SourceIntel, SourceQuery, Sentiment } from '../types';
+import type { ActionsBrief, Competitor, Gap, CompetitorDiagnosis, HeadlineBreakdown, Persona, PersonaExchange, PersonaOpportunity, PersonaResult, ResponsePart, StoredPromptAnswers, Product, Overview, RadarCategory, Receipt, ScoreComponent, ScoreDetail, Sources, SourceIntel, SourceQuery, Sentiment } from '../types';
 import { groupUnlisted, topProducts } from '../products';
 import { buildReportCsv, downloadCsv } from '../csv';
+import { ActionsTab } from './Actions';
 
 interface ResultsProps {
   brand: string;
@@ -15,8 +16,11 @@ interface ResultsProps {
   scoreBreakdown: ScoreComponent[];
   headline?: HeadlineBreakdown | null;
   competitorDiagnosis: CompetitorDiagnosis;
-  opportunities: Opportunity[];
   radar: RadarCategory[];
+  actions?: ActionsBrief | null;
+  // Loads a persona's every answer (the result carries the first per prompt):
+  // from the live job, or from a saved report. Absent: only the first shows.
+  fetchAnswers?: (personaId: string) => Promise<StoredPromptAnswers[]>;
   insightsNote?: string | null;
   onGoHome: () => void;
 }
@@ -71,37 +75,119 @@ function countWord(n: number): string {
   return n === 1 ? 'One' : n === 2 ? 'Two' : n === 3 ? 'Three' : String(n);
 }
 
-// Replaces the old fixed 4-column heatmap — one row per persona, showing
-// exactly the numbers that matter (visibility, rank, opportunity tier)
-// instead of a grid of derived sub-scores. The full prompt/response
-// transcripts live in the Prompts tab now, not duplicated here.
-function PersonaVisibilityTable({ personas, results }: { personas: Persona[]; results: Record<string, PersonaResult> }) {
-  const selected = personas.filter(p => p.selected);
-  const zeroVis = selected.filter(p => results[p.id] && results[p.id].vis === 0);
+// Every figure here is counted from the persona's stored answers (samples),
+// the same answers the headline and Actions count.
+interface PersonaStats {
+  answers: number;
+  // Per question, whether each of its answers named you (each is asked several times).
+  byQuestion: boolean[][];
+  named: number;
+  usualRank: number | null;
+  tones: Record<Sentiment, number>;
+  // The brand named in the most of this persona's answers other than yours.
+  rival: { name: string; answers: number } | null;
+}
+
+function personaStats(r: PersonaResult, brand: string): PersonaStats {
+  const samples = r.exchanges.flatMap(ex => ex.samples ?? [{ mentioned: ex.mentioned, sentiment: ex.sentiment, rank: ex.rank, vis: ex.vis, names: [] }]);
+  const named = samples.filter(s => s.mentioned);
+  const ranks = named.map(s => s.rank).filter((x): x is number => x != null).sort((a, b) => a - b);
+  // Median, halves rounded up (as the API rounds): 1.5 reads as #2.
+  const mid = ranks.length ? (ranks[(ranks.length - 1) >> 1] + ranks[ranks.length >> 1]) / 2 : null;
+  const tones: Record<Sentiment, number> = { Positive: 0, Neutral: 0, Negative: 0 };
+  for (const s of named) tones[s.sentiment] += 1;
+  const counts = new Map<string, number>();
+  for (const s of samples) for (const n of new Set(s.names)) if (n !== brand) counts.set(n, (counts.get(n) ?? 0) + 1);
+  const [top] = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const byQuestion = r.exchanges.map(ex => (ex.samples ?? [{ mentioned: ex.mentioned }]).map(a => a.mentioned));
+  return { answers: samples.length, byQuestion, named: named.length, usualRank: mid == null ? null : Math.floor(mid + 0.5), tones,
+    rival: top ? { name: top[0], answers: top[1] } : null };
+}
+
+// Positive / neutral / negative as one thin bar; the count is in its label.
+function ToneBar({ tones }: { tones: Record<Sentiment, number> }) {
+  const total = tones.Positive + tones.Neutral + tones.Negative;
+  const label = `${tones.Positive} positive, ${tones.Neutral} neutral, ${tones.Negative} negative`;
+  return (
+    <span role="img" aria-label={label} title={label} className="flex h-[6px] w-[64px] rounded-full overflow-hidden bg-[#F2F2F2]">
+      {(['Positive', 'Neutral', 'Negative'] as const).map(t => tones[t] > 0 && (
+        <span key={t} style={{ width: `${(tones[t] / total) * 100}%`, background: SENTIMENT_COLOR[t] }} />
+      ))}
+    </span>
+  );
+}
+
+const PERSONA_COLS = 'grid grid-cols-[minmax(200px,1.6fr)_120px_72px_64px_120px_minmax(150px,1.2fr)_110px] gap-x-5 items-center';
+
+function PersonaVisibilityTable({ personas, results, brand, gaps, onActions }: {
+  personas: Persona[]; results: Record<string, PersonaResult>; brand: string; gaps: Gap[]; onActions: () => void;
+}) {
+  const selected = personas.filter(p => p.selected && results[p.id]);
+  const zeroVis = selected.filter(p => results[p.id].vis === 0);
+  const gapFor = Object.fromEntries(gaps.map(g => [g.personaId, g]));
+  const asks = selected.map(p => personaStats(results[p.id], brand)).find(st => st.byQuestion.length);
 
   return (
     <div className="bg-white border border-[#ECECEC] rounded-[16px] px-[26px] py-6 mb-9 break-inside-avoid">
-      <div className="text-[13px] text-[#999] mb-[18px]">Where you are defensible, where you can grow, and where you are invisible.</div>
+      <div className="text-[13px] text-[#999] mb-1">How each persona's answers treat you.</div>
+      <details className="text-[12.5px] text-[#999] mb-5 leading-relaxed">
+        <summary className="cursor-pointer text-[#2D6AE0] font-semibold w-fit">How it's scored</summary>
+        <p className="mt-2 mb-0 max-w-[720px]">
+          Each question is asked {asks ? Math.round(asks.answers / asks.byQuestion.length) : 'several'} times, since AI answers
+          vary, and every answer counts. The score averages them: your position (#1 = 100, each place back −20) times the
+          tone (positive ×1, neutral ×0.7, negative ×0.35). Answers that don't name you count as 0.
+        </p>
+      </details>
 
       <div className="overflow-x-auto">
-        <div className="min-w-[560px]">
-          <div className="grid grid-cols-[1.3fr_2fr_1fr] gap-3 pb-2.5 border-b border-[#F0F0F0] text-[11px] text-[#9A9A9A] font-bold tracking-[0.05em] uppercase">
-            <span>Persona</span><span>Visibility</span><span>Opportunity</span>
+        <div className="min-w-[900px]">
+          <div className={`${PERSONA_COLS} pb-2.5 border-b border-[#F0F0F0] text-[11px] text-[#9A9A9A] font-bold tracking-[0.05em] uppercase`}>
+            <span>Persona</span><span>Score</span><span>Named</span><span>Usually</span><span>Tone</span><span>Most named</span><span>Standing</span>
           </div>
           {selected.map(p => {
             const r = results[p.id];
-            const vis = r?.vis ?? 0;
-            const color = visibilityTierColor(vis);
+            const st = personaStats(r, brand);
+            const color = visibilityTierColor(r.vis);
+            const gap = gapFor[p.id];
+            const tied = !!st.rival && st.named > 0 && st.rival.answers === st.named;
+            const youLead = !st.rival || st.rival.answers < st.named;
             return (
-              <div key={p.id} className="grid grid-cols-[1.3fr_2fr_1fr] gap-3 py-3.5 border-b border-[#F6F6F6] items-center">
-                <span className="text-[14px] font-semibold text-[#1b1b1b]">{p.title}</span>
-                <div className="flex items-center gap-3">
-                  <div className="flex-1 h-2 bg-[#F2F2F2] rounded-full overflow-hidden">
-                    <div className="h-full rounded-full" style={{ width: `${vis}%`, background: color }} />
-                  </div>
-                  <span className="text-[13.5px] font-bold w-7 text-right flex-shrink-0" style={{ color }}>{vis}</span>
+              <div key={p.id} className={`${PERSONA_COLS} py-4 border-b border-[#F6F6F6] last:border-b-0 text-[13px] text-[#555]`}>
+                <div className="min-w-0">
+                  <div className="text-[14px] font-semibold text-[#1b1b1b] truncate" title={p.title}>{p.title}</div>
+                  {p.desc && <div className="text-[12.5px] text-[#A0A0A0] truncate mt-0.5" title={p.desc}>{p.desc}</div>}
                 </div>
-                <div>{r && <PersonaOpportunityBadge opportunity={r.opportunity} />}</div>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[15px] font-bold w-7 tabular-nums" style={{ color }}>{r.vis}</span>
+                  <span className="flex-1 h-[6px] bg-[#F2F2F2] rounded-full overflow-hidden">
+                    <span className="block h-full rounded-full" style={{ width: `${r.vis}%`, background: color }} />
+                  </span>
+                </div>
+                <span className="tabular-nums" title={`Named in ${st.named} of ${st.answers} answers`}>
+                  <span className="text-[#1b1b1b] font-semibold">{st.named}</span><span className="text-[#B0B0B0]"> / {st.answers}</span>
+                </span>
+                <span className="text-[#1b1b1b] font-semibold">{st.usualRank != null ? `#${st.usualRank}` : '—'}</span>
+                <span className="flex items-center gap-2">
+                  {st.named > 0 ? <>
+                    <ToneBar tones={st.tones} />
+                    {st.tones.Negative > 0 && <span className="text-[12px]" style={{ color: SENTIMENT_COLOR.Negative }}>{st.tones.Negative} neg</span>}
+                  </> : <span className="text-[#B0B0B0]">—</span>}
+                </span>
+                <span className="min-w-0 truncate" title={st.rival ? `${st.rival.name}: ${st.rival.answers} of ${st.answers} answers` : undefined}>
+                  {!st.rival ? <span className="text-[#B0B0B0]">—</span>
+                    : tied ? <>Tied: {st.rival.name}</>
+                    : youLead ? <span className="text-[#1E9E6A] font-semibold">You</span>
+                    : <>{st.rival.name} <span className="text-[#B0B0B0] tabular-nums">{st.rival.answers}/{st.answers}</span></>}
+                </span>
+                <span className="flex flex-col items-start gap-1">
+                  <PersonaOpportunityBadge opportunity={r.opportunity} />
+                  {gap && (
+                    <button type="button" onClick={onActions} title="Open this gap in Actions"
+                      className="text-[12px] text-[#2D6AE0] font-semibold bg-transparent border-0 p-0 cursor-pointer hover:underline print:hidden">
+                      Gap +{gap.worthLow}–{gap.worthHigh} pts →
+                    </button>
+                  )}
+                </span>
               </div>
             );
           })}
@@ -113,6 +199,72 @@ function PersonaVisibilityTable({ personas, results }: { personas: Persona[]; re
           {countWord(zeroVis.length)} {zeroVis.length === 1 ? 'persona returns' : 'personas return'} <strong>zero</strong> visibility — {zeroVis.map(p => p.title).join(' and ')}. AI models never surface you for {zeroVis.length === 1 ? 'that buying context' : 'those buying contexts'}, which makes {zeroVis.length === 1 ? 'it the highest-leverage gap' : 'them the highest-leverage gaps'} in this report.
         </div>
       )}
+    </div>
+  );
+}
+
+type StoredAnswers = 'loading' | 'unavailable' | StoredPromptAnswers[];
+
+function ResponseText({ parts }: { parts: ResponsePart[] }) {
+  return (
+    <div className="text-[15px] leading-[1.65] text-[#2b2b2b]">
+      {parts.map((pt, j) => {
+        if (pt.kind === 'brand') return <span key={j} className="text-[#2D6AE0] font-semibold">{pt.text}</span>;
+        if (pt.kind === 'competitor') return <span key={j} className="bg-[#FBEDE8] text-[#C2543A] rounded px-[3px] font-medium">{pt.text}</span>;
+        return <span key={j}>{pt.text}</span>;
+      })}
+    </div>
+  );
+}
+
+// One question and its answers. Each question is asked several times and every
+// answer counts; the result carries the first one's text, the rest load from
+// the API when picked (it keeps them while the job is in memory).
+function ExchangeView({ ex, index, total, stored, onLoad }: {
+  ex: PersonaExchange; index: number; total: number; stored?: StoredAnswers; onLoad: () => void;
+}) {
+  const [pick, setPick] = useState(0);
+  const samples = ex.samples?.length ? ex.samples : [{ mentioned: ex.mentioned, sentiment: ex.sentiment, rank: ex.rank, vis: ex.vis, names: [] }];
+  const shown = samples[pick] ?? samples[0];
+  const loaded = stored && stored !== 'loading' && stored !== 'unavailable' ? stored[index]?.answers[pick] : undefined;
+  const choose = (k: number) => {
+    setPick(k);
+    if (k > 0 && !stored) onLoad();
+  };
+  return (
+    <div className={index === 0 ? 'mt-4' : 'mt-6 pt-6 border-t border-[#F2F2F2]'}>
+      <div className="text-[12px] text-[#999] font-semibold uppercase tracking-[0.04em]">
+        {total > 1 ? `Prompt ${index + 1} of ${total}` : 'Prompt sent'}
+      </div>
+      <div className="text-sm text-[#555] italic leading-[1.55] bg-[#FAFAFA] rounded-[10px] px-[15px] py-[13px] mt-2">"{ex.prompt}"</div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mt-[18px] mb-2">
+        {samples.length > 1 ? (
+          <div role="group" aria-label="Answers to this prompt" className="flex items-center gap-1.5 print:hidden">
+            <span className="text-[12px] text-[#999] mr-1" title="Asked several times, since answers vary; every answer counts.">
+              <span className="font-semibold uppercase tracking-[0.04em]">Asked {samples.length}×</span>
+              {` · named in ${samples.filter(a => a.mentioned).length} of ${samples.length} answers`}
+            </span>
+            {samples.map((a, k) => (
+              <button key={k} type="button" onClick={() => choose(k)} aria-pressed={pick === k}
+                title={a.mentioned ? 'Names you' : "Doesn't name you"}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[12px] font-semibold border cursor-pointer ${pick === k ? 'bg-[#1b1b1b] text-white border-[#1b1b1b]' : 'bg-white text-[#555] border-[#DADADA] hover:bg-[#F8F8F8]'}`}>
+                <span className="w-[6px] h-[6px] rounded-full" style={{ background: a.mentioned ? ACCENT : '#D0D0D0' }} />
+                Answer {k + 1}
+              </button>
+            ))}
+          </div>
+        ) : <div className="text-[12px] text-[#999] font-semibold uppercase tracking-[0.04em]">Claude's response</div>}
+        <div className="text-[11.5px] text-[#999]">
+          {shown.mentioned ? <><span className="text-[#2D6AE0] font-semibold">Mentioned</span> · {shown.sentiment}{shown.rank ? ` · #${shown.rank}` : ''}</> : 'Not mentioned'} · Visibility {shown.vis}/100
+        </div>
+      </div>
+      {pick === 0 ? <ResponseText parts={ex.parts} />
+        : loaded ? <ResponseText parts={loaded.parts} />
+        : stored === 'unavailable' ? (
+          <div className="text-[13.5px] text-[#999] bg-[#FAFAFA] rounded-[10px] px-4 py-3">
+            This answer's text couldn't be loaded. It's still counted in every number above.
+          </div>
+        ) : <div className="text-[13.5px] text-[#999] py-3" role="status">Loading answer…</div>}
     </div>
   );
 }
@@ -309,16 +461,18 @@ function RadarChart({ data }: { data: RadarCategory[] }) {
 // pipeline._classify_opportunity) — "High" here means "high-opportunity",
 // mentioned but weak, not "high-performing". Not mentioned at all is always
 // Critical Gap regardless of how other personas are doing.
-const PERSONA_OPPORTUNITY_STYLE: Record<PersonaOpportunity, { color: string; bg: string }> = {
-  Defend: { color: '#1E9E6A', bg: '#E8F6EF' },
-  Grow: { color: ACCENT, bg: '#EEF3FE' },
-  High: { color: '#B8862F', bg: '#FBF2E2' },
-  'Critical Gap': { color: '#C2543A', bg: '#FBEDE8' },
+// Shown as a standing, not a grade: "High" (high opportunity) read as a good
+// score beside a red 16.
+const PERSONA_OPPORTUNITY_STYLE: Record<PersonaOpportunity, { label: string; color: string; bg: string }> = {
+  Defend: { label: 'Leading', color: '#1E9E6A', bg: '#E8F6EF' },
+  Grow: { label: 'Competitive', color: ACCENT, bg: '#EEF3FE' },
+  High: { label: 'Room to grow', color: '#B8862F', bg: '#FBF2E2' },
+  'Critical Gap': { label: 'Not named', color: '#C2543A', bg: '#FBEDE8' },
 };
 
 function PersonaOpportunityBadge({ opportunity }: { opportunity: PersonaOpportunity }) {
   const style = PERSONA_OPPORTUNITY_STYLE[opportunity];
-  return <span className="text-[11.5px] font-semibold rounded-full px-[11px] py-1 whitespace-nowrap" style={{ color: style.color, background: style.bg }}>{opportunity}</span>;
+  return <span className="text-[11.5px] font-semibold rounded-full px-[11px] py-1 whitespace-nowrap" style={{ color: style.color, background: style.bg }}>{style.label}</span>;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -761,36 +915,6 @@ function SourceIntelList({ sourceIntel, coverageNote, queries }: { sourceIntel: 
   );
 }
 
-// The schema constrains `type` to exactly these 5 values in practice, so a
-// client-side color mapping is safe — matching the original design mock's
-// scheme, not inventing a new one. Anything unrecognized still falls back
-// to a neutral badge rather than crashing or guessing.
-const OPPORTUNITY_TYPE_STYLE: Record<string, { color: string; bg: string }> = {
-  'Critical gap': { color: '#C2543A', bg: '#FBEDE8' },
-  'Source gap': { color: '#B8862F', bg: '#FBF2E2' },
-  'Competitive': { color: '#2D6AE0', bg: '#EEF3FE' },
-  'Keyword gap': { color: '#0F7B6C', bg: '#E3F5F1' },
-  'Community': { color: '#1E9E6A', bg: '#E8F6EF' },
-};
-const OPPORTUNITY_TYPE_FALLBACK = { color: '#666', bg: '#F4F4F4' };
-
-function OpportunityCard({ item }: { item: Opportunity }) {
-  const typeStyle = OPPORTUNITY_TYPE_STYLE[item.type] ?? OPPORTUNITY_TYPE_FALLBACK;
-  return (
-    <div className="bg-white border border-[#ECECEC] rounded-[15px] px-6 py-5 break-inside-avoid">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="text-[11px] font-bold uppercase tracking-[0.04em] rounded-full px-[10px] py-1 whitespace-nowrap" style={{ color: typeStyle.color, background: typeStyle.bg }}>{item.type}</span>
-          <span className="text-[15.5px] font-bold text-[#1b1b1b]">{item.title}</span>
-        </div>
-        <div className="text-[12px] text-[#999] whitespace-nowrap">Impact <strong className="text-[#555]">{item.impact}</strong> · Effort <strong className="text-[#555]">{item.effort}</strong></div>
-      </div>
-      <div className="text-[13.5px] text-[#666] mt-2.5 leading-relaxed">{item.detail}</div>
-      <div className="text-[13px] text-[#444] mt-3 pt-3 border-t border-[#F2F2F2] leading-relaxed"><span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#999] mr-1.5">Do this</span>{item.action}</div>
-    </div>
-  );
-}
-
 // ── Tabs ─────────────────────────────────────────────────────────────────
 
 const TABS = [
@@ -799,7 +923,7 @@ const TABS = [
   { id: 'competitors', label: 'Competitors' },
   { id: 'prompts', label: 'Prompts' },
   { id: 'sources', label: 'Sources' },
-  { id: 'opportunities', label: 'Opportunities' },
+  { id: 'actions', label: 'Actions' },
 ] as const;
 type TabId = typeof TABS[number]['id'];
 
@@ -810,17 +934,12 @@ function TabBar({ tab, onTab }: { tab: TabId; onTab: (t: TabId) => void }) {
         <button
           key={t.id}
           onClick={() => onTab(t.id)}
+          aria-current={tab === t.id ? 'page' : undefined}
           className={`px-4 py-3 text-[13.5px] font-semibold whitespace-nowrap border-b-2 -mb-px bg-transparent border-x-0 border-t-0 cursor-pointer transition-colors ${tab === t.id ? 'border-[#2D6AE0] text-[#2D6AE0]' : 'border-transparent text-[#888] hover:text-[#444]'}`}
         >
           {t.label}
         </button>
       ))}
-      <div className="relative group ml-1">
-        <span className="inline-block px-4 py-3 text-[13.5px] font-semibold text-[#B0B0B0] cursor-not-allowed whitespace-nowrap">Actions</span>
-        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1 whitespace-nowrap rounded-[8px] bg-[#1b1b1b] px-3 py-1.5 text-[12px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 z-10">
-          Coming soon
-        </div>
-      </div>
     </div>
   );
 }
@@ -833,7 +952,18 @@ function TabPanel({ active, children }: { active: boolean; children: React.React
   return <div className={active ? '' : 'hidden print:block'}>{children}</div>;
 }
 
-export function Results({ brand, industry, personas, results, overview, products, sources, scoreBreakdown, headline, competitorDiagnosis, opportunities, radar, insightsNote, onGoHome }: ResultsProps) {
+export function Results({ brand, industry, personas, results, overview, products, sources, scoreBreakdown, headline, competitorDiagnosis, radar, actions, fetchAnswers, insightsNote, onGoHome }: ResultsProps) {
+  const [answers, setAnswers] = useState<Record<string, StoredAnswers>>({});
+  const loadAnswers = (personaId: string) => {
+    if (!fetchAnswers) {
+      setAnswers(a => ({ ...a, [personaId]: 'unavailable' }));
+      return;
+    }
+    setAnswers(a => ({ ...a, [personaId]: 'loading' }));
+    fetchAnswers(personaId)
+      .then(prompts => setAnswers(a => ({ ...a, [personaId]: prompts })))
+      .catch(() => setAnswers(a => ({ ...a, [personaId]: 'unavailable' })));
+  };
   const selected = personas.filter(p => p.selected);
   const [openResult, setOpenResult] = useState<string | null>(selected[0]?.id ?? null);
   const [tab, setTab] = useState<TabId>('overview');
@@ -846,9 +976,12 @@ export function Results({ brand, industry, personas, results, overview, products
   const pagesFound = sources.sourceIntel.reduce((sum, s) => sum + s.cited, 0);
   const sourceGap = mostInfluentialSourceGap(sources.sourceIntel);
   const topSource = mostCitedVisibleSource(sources.sourceIntel);
-  // No dedicated backend field for "biggest opportunity" — best-effort read
-  // off the first (highest-priority) entry in the diagnosis's own gaps list.
-  const biggestOpportunity = competitorDiagnosis.gaps[0] ?? null;
+  // The top Actions gap (biggest competitor lead), with what closing it is
+  // worth; reports from before Actions fall back to the diagnosis's first gap.
+  const topGap = actions?.gaps[0];
+  const biggestOpportunity = topGap
+    ? `${topGap.label}: ${topGap.leader} leads, worth +${topGap.worthLow} to +${topGap.worthHigh} pts`
+    : competitorDiagnosis.gaps[0] ?? null;
 
   return (
     <div className="max-w-[1080px] mx-auto px-4 sm:px-7 py-10 pb-[110px] animate-fadeUp">
@@ -970,7 +1103,7 @@ export function Results({ brand, industry, personas, results, overview, products
       {/* Persona */}
       <TabPanel active={tab === 'persona'}>
         <h3 className="text-[19px] font-bold tracking-[-0.01em] mb-[14px] break-after-avoid">Persona visibility scoring</h3>
-        <PersonaVisibilityTable personas={personas} results={results} />
+        <PersonaVisibilityTable personas={personas} results={results} brand={brand} gaps={actions?.gaps ?? []} onActions={() => setTab('actions')} />
       </TabPanel>
 
       {/* Competitors */}
@@ -1036,30 +1169,8 @@ export function Results({ brand, industry, personas, results, overview, products
                     <span className="text-[#888] leading-relaxed">{visibilityBreakdown(r)}</span>
                   </div>
                   {r.exchanges.map((ex, i) => (
-                    <div key={i} className={i === 0 ? 'mt-4' : 'mt-6 pt-6 border-t border-[#F2F2F2]'}>
-                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                        <div className="text-[12px] text-[#999] font-semibold uppercase tracking-[0.04em]">
-                          {r.exchanges.length > 1 ? `Prompt ${i + 1} of ${r.exchanges.length}` : 'Prompt sent'}
-                        </div>
-                        <div className="text-[11.5px] text-[#999]">
-                          {ex.samples && ex.samples.length > 1 && (
-                            <span title="This prompt was asked several times, since answers vary; every answer counts.">
-                              Named in {ex.samples.filter(s => s.mentioned).length} of {ex.samples.length} answers · Shown:{' '}
-                            </span>
-                          )}
-                          {ex.mentioned ? <><span className="text-[#2D6AE0] font-semibold">Mentioned</span> · {ex.sentiment}</> : 'Not mentioned'} · Visibility {ex.vis}/100
-                        </div>
-                      </div>
-                      <div className="text-sm text-[#555] italic leading-[1.55] bg-[#FAFAFA] rounded-[10px] px-[15px] py-[13px] mt-2">"{ex.prompt}"</div>
-                      <div className="text-[12px] text-[#999] font-semibold uppercase tracking-[0.04em] mt-[18px] mb-2">Claude's response</div>
-                      <div className="text-[15px] leading-[1.65] text-[#2b2b2b]">
-                        {ex.parts.map((pt, j) => {
-                          if (pt.kind === 'brand') return <span key={j} className="text-[#2D6AE0] font-semibold">{pt.text}</span>;
-                          if (pt.kind === 'competitor') return <span key={j} className="bg-[#FBEDE8] text-[#C2543A] rounded px-[3px] font-medium">{pt.text}</span>;
-                          return <span key={j}>{pt.text}</span>;
-                        })}
-                      </div>
-                    </div>
+                    <ExchangeView key={i} ex={ex} index={i} total={r.exchanges.length}
+                      stored={answers[p.id]} onLoad={() => loadAnswers(p.id)} />
                   ))}
                   <div className="flex items-center gap-[18px] mt-5 text-[12.5px] text-[#999]">
                     <span><span className="inline-block w-2.5 h-2.5 rounded-[3px] bg-[#2D6AE0] align-[-1px] mr-1.5" />{brand}</span>
@@ -1079,17 +1190,11 @@ export function Results({ brand, industry, personas, results, overview, products
         <SourceIntelList sourceIntel={sources.sourceIntel} coverageNote={sources.coverageNote} queries={sources.queries} />
       </TabPanel>
 
-      {/* Opportunities */}
-      <TabPanel active={tab === 'opportunities'}>
-        <h3 className="text-[19px] font-bold tracking-[-0.01em] mb-1 break-after-avoid">Where you can gain the most</h3>
-        <div className="text-[13px] text-[#999] mb-[18px]">Ranked by potential impact on your AI Visibility Score.</div>
-        {opportunities.length === 0 ? (
-          <div className="bg-white border border-[#ECECEC] rounded-[16px] px-6 py-[22px] text-[13.5px] text-[#999]">Not enough data yet to generate opportunities for this report.</div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {opportunities.map((item, i) => <OpportunityCard key={i} item={item} />)}
-          </div>
-        )}
+      {/* Actions */}
+      <TabPanel active={tab === 'actions'}>
+        <h3 className="text-[19px] font-bold tracking-[-0.01em] mb-1 break-after-avoid">Actions</h3>
+        <div className="text-[13px] text-[#999] mb-[18px]">Where competitors are named instead of you, what closing each gap is worth, and what to do about it.</div>
+        <ActionsTab brief={actions} brand={brand} personas={selected} />
       </TabPanel>
     </div>
   );

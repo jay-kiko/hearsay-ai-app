@@ -32,6 +32,8 @@ export interface AIModel {
 export interface ResponsePart {
   text: string;
   kind: 'brand' | 'competitor' | 'normal';
+  // Canonical brand or competitor name for a marked part.
+  name?: string | null;
 }
 
 export interface PersonaExchange {
@@ -61,18 +63,6 @@ export interface PersonaResult {
   opportunity: PersonaOpportunity;
   // Prompts whose calls failed; left out of every count above.
   failedPrompts?: number;
-}
-
-export interface HistoryEntry {
-  id: string;
-  date: string;
-  brand: string;
-  industry: string;
-  personas: number;
-  models: string;
-  score: string;
-  scoreColor: string;
-  status: string;
 }
 
 export interface Product {
@@ -105,11 +95,15 @@ export interface Community {
 export interface SourceIntel {
   domain: string;
   url: string;
+  // The linked page's title.
+  title?: string;
   category: string;
   influence: string;
   cited: number;
   keywords: string[];
   personas: string[];
+  // The same personas by id.
+  personaIds?: string[];
   competitors: string[];
   // "Couldn't verify": the page blocks automated reading, so presence is unknown.
   visibility: 'Visible' | 'Weak visibility' | 'Not visible' | "Couldn't verify";
@@ -124,6 +118,8 @@ export interface SourceIntel {
   evidence?: string;
   // Same measure per competitor named on the page, most first.
   competitorMentions?: Record<string, number>;
+  // Per competitor named on the page, the passage naming them.
+  competitorEvidence?: Record<string, string>;
   // Only when the brand isn't visible: rivals named there, or still open.
   gap?: 'competitor-owned' | 'open' | null;
   // Model judgement of who wrote the page: 'vendor' = another business in the
@@ -160,6 +156,18 @@ export interface SitelistEntry {
   availability: string;
   cpm: string;
   buyable: boolean;
+  // Buyer questions that surfaced the site, and whose (persona ids).
+  questions?: number;
+  personaIds?: string[];
+  // From the ad inventory, when the site is in it.
+  formats?: string[];
+  cpmMin?: number | null;
+  cpmMax?: number | null;
+  bidRequests?: number | null;
+  // From the site's ads.txt: 'sells' lists the ad systems allowed to sell it,
+  // 'none' has no file, 'unknown' couldn't be read.
+  adsTxt?: 'sells' | 'none' | 'unknown' | null;
+  sellers?: string[];
 }
 
 export interface Overview {
@@ -224,16 +232,97 @@ export interface CompetitorDiagnosis {
   gaps: string[];
 }
 
-export interface Opportunity {
+// ── Actions ─────────────────────────────────────────────────────────────
+// Every number is measured or computed by the API. Generated text: a gap's
+// `statement` / `label` when `generated`, the verdict when `verdictGenerated`,
+// and `topics` (suggestions). `credited` phrases are quoted from real answers.
+
+export interface NamedCount {
+  name: string;
+  answers: number;
+}
+
+export interface GapTarget {
+  domain: string;
+  url: string;
+  link: string;
   title: string;
-  // Free-form label from the model ("Critical gap", "Source gap",
-  // "Competitive", "Keyword gap", "Community", ...) — not an exhaustive
-  // enum, render whatever string comes back.
-  type: string;
-  impact: 'High' | 'Medium' | 'Low';
-  effort: 'High' | 'Medium' | 'Low';
-  detail: string;
-  action: string;
+  passage: string; // the page's passage naming the leader
+  reach: number; // buyer questions that found the page
+  surfacedByPersona: boolean; // found by this persona's own question
+  origin: 'independent' | 'vendor';
+}
+
+export interface Gap {
+  id: string;
+  personaId: string;
+  persona: string;
+  label: string;
+  statement: string;
+  generated: boolean;
+  credited: string[];
+  answers: number;
+  brandAnswers: number;
+  leader: string;
+  leaderAnswers: number;
+  competitors: NamedCount[];
+  evidence: { prompt: string; parts: ResponsePart[] } | null;
+  targets: GapTarget[];
+  worthLow: number;
+  worthHigh: number;
+}
+
+export interface ActionItem {
+  id: string;
+  channel: 'AEO' | 'GEO' | 'Programmatic';
+  title: string;
+  gapId?: string | null;
+  url?: string | null;
+}
+
+export interface MediaSite {
+  domain: string;
+  questions: number;
+  personaIds: string[];
+  formats: string[];
+  cpmMin: number;
+  cpmMax: number;
+  bidRequests: number;
+}
+
+// Not in the ad inventory, but its ads.txt lists sellers: buyable, no rates.
+export interface ProgrammaticSite {
+  domain: string;
+  questions: number;
+  personaIds: string[];
+  sellers: string[];
+}
+
+export interface MediaPlan {
+  available: boolean;
+  sites: MediaSite[]; // in the ad inventory, with rates
+  programmatic: ProgrammaticSite[];
+  notProgrammatic: string[]; // no ads.txt
+  unchecked: string[]; // ads.txt couldn't be read
+  // Set outside the markets the ad inventory covers (Singapore today).
+  inventoryNote?: string | null;
+  inventoryAsOf?: string | null;
+  note?: string | null;
+}
+
+export interface ActionsBrief {
+  score: number;
+  projectedLow: number;
+  projectedHigh: number;
+  assumedRank: number;
+  assumedSentiment: Sentiment;
+  gaps: Gap[];
+  strongest: string[];
+  actions: ActionItem[];
+  media: MediaPlan;
+  verdict: string;
+  verdictGenerated: boolean;
+  topics: { personaId: string; topics: string[] }[];
 }
 
 export interface RadarCategory {
@@ -248,11 +337,42 @@ export interface AnalysisResult {
   sitelist: SitelistEntry[];
   scoreBreakdown: ScoreComponent[];
   competitorDiagnosis: CompetitorDiagnosis;
-  opportunities: Opportunity[];
   radar: RadarCategory[];
   headline?: HeadlineBreakdown | null;
+  // Absent in reports from before Actions, null if it couldn't be built.
+  actions?: ActionsBrief | null;
   // Set when the recommendations are empty because that step failed or ran out of time.
   insightsNote?: string | null;
+}
+
+// Every answer to one prompt (the result carries only the first one's text).
+export interface StoredPromptAnswers {
+  prompt: string;
+  answers: { mentioned: boolean; parts: ResponsePart[] }[];
+}
+
+// A finished run, saved under the access code that paid for it.
+export interface ReportSummary {
+  jobId: string;
+  createdAt: string;
+  brand: string;
+  industry: string;
+  market?: string | null;
+  personas: number;
+  visibilityScore: number;
+}
+
+export interface StoredReport {
+  jobId: string;
+  createdAt: string;
+  brand: string;
+  industry: string;
+  market?: string | null;
+  competitors: Competitor[];
+  personas: { id: string; title: string; desc?: string; role: string; pains: string; criteria: string }[];
+  personaResults: Record<string, PersonaResult>;
+  result: AnalysisResult;
+  answers: Record<string, { personaId: string; prompts: StoredPromptAnswers[] }>;
 }
 
 export interface DetectResult {

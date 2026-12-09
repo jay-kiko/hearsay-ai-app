@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Results } from './Results';
 import { NOT_LISTED, groupUnlisted, topProducts } from '../products';
-import type { Persona, PersonaResult, Product, Overview, Sources, ScoreComponent, ScoreDetail, CompetitorDiagnosis, Opportunity, RadarCategory } from '../types';
+import type { Persona, PersonaResult, Product, Overview, Sources, ScoreComponent, ScoreDetail, CompetitorDiagnosis, RadarCategory, ActionsBrief, Gap } from '../types';
 
 const PERSONA: Persona = {
   id: 'p1',
@@ -82,7 +82,6 @@ function baseProps(overrides: Partial<React.ComponentProps<typeof Results>> = {}
     sources: SOURCES,
     scoreBreakdown: SCORE_BREAKDOWN,
     competitorDiagnosis: EMPTY_DIAGNOSIS,
-    opportunities: [] as Opportunity[],
     radar: [] as RadarCategory[],
     onGoHome: () => {},
     ...overrides,
@@ -154,26 +153,85 @@ describe('Results — competitor diagnosis fail-open behavior', () => {
   });
 });
 
-describe('Results — opportunities (free-form type, fail-open)', () => {
-  it('shows a "not enough data" message when opportunities is empty', () => {
-    render(<Results {...baseProps({ opportunities: [] })} />);
-    expect(screen.getByText(/not enough data yet to generate opportunities/i)).toBeInTheDocument();
+const GAP: Gap = {
+  id: 'g1', personaId: 'p1', persona: 'Test Persona', label: 'Evenings out',
+  statement: 'Couples are sent to Rival for late evenings.', generated: true, credited: ['rooftop bar'],
+  answers: 9, brandAnswers: 1, leader: 'Rival', leaderAnswers: 7,
+  competitors: [{ name: 'Rival', answers: 7 }, { name: 'Other', answers: 3 }],
+  evidence: { prompt: 'Where can we go at night?', parts: [{ text: 'Rival', kind: 'competitor', name: 'Rival' }, { text: ' has a rooftop bar.', kind: 'normal' }] },
+  targets: [{ domain: 'timeout.com', url: 'https://timeout.com/x', link: 'https://timeout.com/x#:~:text=Rival', title: 'Romantic things to do',
+    passage: 'Book a table at Rival.', reach: 2, surfacedByPersona: true, origin: 'independent' }],
+  worthLow: 4, worthHigh: 7,
+};
+
+const BRIEF: ActionsBrief = {
+  score: 40, projectedLow: 44, projectedHigh: 47, assumedRank: 2, assumedSentiment: 'Positive',
+  gaps: [GAP], strongest: [],
+  actions: [
+    { id: 'g1-aeo', channel: 'AEO', title: 'Publish a page that answers: “Where can we go at night?”', gapId: 'g1' },
+    { id: 'g1-geo1', channel: 'GEO', title: 'Get named on timeout.com: Romantic things to do', gapId: 'g1', url: 'https://timeout.com/x#:~:text=Rival' },
+  ],
+  media: { available: true, sites: [], programmatic: [], notProgrammatic: [], unchecked: [],
+    inventoryNote: 'Formats, rates and volume come from our ad inventory, which covers Singapore only for now.' },
+  verdict: 'A competitor is named more often than you with Test Persona.', verdictGenerated: false, topics: [],
+};
+
+describe('Results — Actions', () => {
+  it('says so when a report has no Actions brief', () => {
+    render(<Results {...baseProps()} />);
+    expect(screen.getByText(/actions aren't available for this report/i)).toBeInTheDocument();
   });
 
-  it('renders whatever "type" string the backend sends verbatim, including one never seen before', () => {
-    const opportunities: Opportunity[] = [
-      {
-        title: 'A brand-new kind of gap',
-        type: 'Totally Novel Category',
-        impact: 'High',
-        effort: 'Low',
-        detail: 'Some detail',
-        action: 'Some action',
-      },
-    ];
-    render(<Results {...baseProps({ opportunities })} />);
-    expect(screen.getByText('Totally Novel Category')).toBeInTheDocument();
-    expect(screen.getByText('A brand-new kind of gap')).toBeInTheDocument();
+  it('labels only generated text as an AI summary', () => {
+    render(<Results {...baseProps({ actions: BRIEF })} />);
+    expect(screen.getByText(BRIEF.verdict)).toBeInTheDocument();
+    // The verdict is the plain fallback; the gap statement was generated.
+    expect(screen.getAllByText('AI summary')).toHaveLength(1);
+    expect(screen.getByText(GAP.statement)).toBeInTheDocument();
+  });
+
+  it('quotes the evidence answer, credited phrases and the target page', () => {
+    render(<Results {...baseProps({ actions: BRIEF })} />);
+    expect(screen.getByText('“Where can we go at night?”')).toBeInTheDocument();
+    expect(screen.getByText('rooftop bar')).toBeInTheDocument();
+    expect(screen.getByText('“Book a table at Rival.”')).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: /open page/i });
+    expect(links.every(a => a.getAttribute('href') === GAP.targets[0].link && a.getAttribute('rel')?.includes('noopener'))).toBe(true);
+    expect(screen.getByRole('img', { name: 'Named in answers to Test Persona: Rival 7 of 9 answers, Other 3 of 9 answers, Acme 1 of 9 answers' })).toBeInTheDocument();
+  });
+
+  it('opens the gap an action closes', () => {
+    render(<Results {...baseProps({ actions: BRIEF })} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /closes: evenings out/i })[0]);
+    expect(screen.getByRole('button', { name: 'Gaps' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('notes limited markets for rates, and lists inventory and ads.txt sites', () => {
+    const { unmount } = render(<Results {...baseProps({ actions: BRIEF })} />);
+    expect(screen.getByText(/covers Singapore only for now/)).toBeInTheDocument();
+    expect(screen.getByText('Limited markets')).toBeInTheDocument();
+    unmount();
+    const media = { available: true, inventoryAsOf: '2026-10-28', notProgrammatic: ['forum.example'], unchecked: ['blocked.example'],
+      programmatic: [{ domain: 'runblog.example', questions: 1, personaIds: ['p1'], sellers: ['Mediavine', 'Google', 'Magnite', 'PubMatic', 'OpenX'] }],
+      sites: [{ domain: 'asiaone.com', questions: 2, personaIds: ['p1'], formats: ['Banner'], cpmMin: 0.42, cpmMax: 0.84, bidRequests: 30_500_000 }] };
+    render(<Results {...baseProps({ actions: { ...BRIEF, media, topics: [{ personaId: 'p1', topics: ['date night ideas'] }] } })} />);
+    expect(screen.getByRole('cell', { name: 'asiaone.com' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '0.42–0.84' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '31M' })).toBeInTheDocument();
+    expect(screen.getByText(/as of 2026-10-28/)).toBeInTheDocument();
+    // Sold programmatically per ads.txt: sellers, no rates.
+    expect(screen.getByRole('cell', { name: 'runblog.example' })).toBeInTheDocument();
+    expect(screen.getByText('Mediavine, Google, Magnite')).toBeInTheDocument();
+    expect(screen.getByText('+2 more')).toBeInTheDocument();
+    expect(screen.getByText(/Not sold programmatically \(no ads.txt\): forum.example/)).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't check \(the site blocked us\): blocked.example/)).toBeInTheDocument();
+    expect(screen.getByText('date night ideas')).toBeInTheDocument();
+    expect(screen.getByText('Suggested')).toBeInTheDocument();
+  });
+
+  it('feeds the Biggest Opportunity card from the top gap', () => {
+    render(<Results {...baseProps({ actions: BRIEF })} />);
+    expect(screen.getByText(/Evenings out: Rival leads, worth \+4 to \+7 pts/)).toBeInTheDocument();
   });
 });
 
@@ -198,15 +256,39 @@ describe('Results — Share of Voice (post-fix values)', () => {
   });
 });
 
-describe('Results — per-persona opportunity badge', () => {
-  it.each(['Defend', 'Grow', 'High', 'Critical Gap'] as const)('renders the "%s" badge for a persona result', opportunity => {
-    const result: PersonaResult = { ...RESULT, opportunity };
+describe('Results — per-persona standing', () => {
+  it.each([['Defend', 'Leading'], ['Grow', 'Competitive'], ['High', 'Room to grow'], ['Critical Gap', 'Not named']] as const)(
+    'shows "%s" as "%s", never as a bare grade', (opportunity, label) => {
+      const result: PersonaResult = { ...RESULT, opportunity };
+      render(<Results {...baseProps({ results: { p1: result } })} />);
+      // Once in the Persona table, once on the Prompts accordion (both mounted for print).
+      expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(2);
+    });
+
+  it('counts each persona row from its answers: named, usual place, tone, who is named most', () => {
+    const sample = (mentioned: boolean, rank: number | null, sentiment: 'Positive' | 'Neutral' | 'Negative', names: string[]) =>
+      ({ mentioned, rank, sentiment, vis: 0, names });
+    const result: PersonaResult = {
+      ...RESULT, vis: 16, opportunity: 'High',
+      exchanges: [{ ...RESULT.exchanges[0], samples: [
+        sample(true, 2, 'Negative', ['Rival', 'Acme']), sample(true, 3, 'Neutral', ['Rival', 'Other', 'Acme']),
+        sample(false, null, 'Neutral', ['Rival']), sample(false, null, 'Neutral', ['Other']),
+      ] }],
+    };
+    render(<Results {...baseProps({ results: { p1: result }, actions: { ...BRIEF, gaps: [{ ...GAP, personaId: 'p1' }] } })} />);
+    expect(screen.getByTitle('Named in 2 of 4 answers')).toHaveTextContent('2 / 4');
+    expect(screen.getByText('#3')).toBeInTheDocument(); // median of #2 and #3, rounded up
+    expect(screen.getByRole('img', { name: '0 positive, 1 neutral, 1 negative' })).toBeInTheDocument();
+    expect(screen.getByTitle('Rival: 3 of 4 answers')).toHaveTextContent('Rival 3/4');
+    fireEvent.click(screen.getByRole('button', { name: /gap \+4–7 pts/i }));
+    expect(screen.getByRole('button', { name: 'Actions' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('says tied when a rival is named as often as you', () => {
+    const sample = (names: string[]) => ({ mentioned: names.includes('Acme'), rank: 1, sentiment: 'Positive' as const, vis: 100, names });
+    const result: PersonaResult = { ...RESULT, exchanges: [{ ...RESULT.exchanges[0], samples: [sample(['Acme', 'Rival']), sample(['Rival']), sample(['Acme'])] }] };
     render(<Results {...baseProps({ results: { p1: result } })} />);
-    // Persona/Prompts tabs aren't the default active tab, but content stays
-    // mounted (hidden, not unmounted) for print — still queryable. The badge
-    // legitimately appears twice: once in the compact visibility table
-    // (Persona tab), once on the transcript accordion header (Prompts tab).
-    expect(screen.getAllByText(opportunity).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTitle('Rival: 2 of 3 answers')).toHaveTextContent('Tied: Rival');
   });
 });
 
@@ -333,7 +415,38 @@ describe('answers per prompt and brands outside the list', () => {
     const sample = (mentioned: boolean) => ({ mentioned, sentiment: 'Positive' as const, rank: mentioned ? 1 : null, vis: 0, names: [] });
     const result = { ...RESULT, exchanges: [{ ...RESULT.exchanges[0], samples: [sample(true), sample(false), sample(true)] }] };
     render(<Results {...baseProps({ results: { p1: result } })} />);
-    expect(screen.getAllByText(/Named in 2 of 3 answers/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/named in 2 of 3 answers/)).toBeInTheDocument();
+  });
+});
+
+describe('Results — every answer to a prompt can be read', () => {
+  const sample = (mentioned: boolean) => ({ mentioned, sentiment: 'Positive' as const, rank: mentioned ? 1 : null, vis: mentioned ? 100 : 0, names: [] });
+  const result = { ...RESULT, exchanges: [{ ...RESULT.exchanges[0], samples: [sample(true), sample(false), sample(true)] }] };
+
+  it('shows the first answer, and loads another when picked', async () => {
+    const spy = vi.fn().mockResolvedValue([
+      { prompt: 'What should I buy?', answers: [
+        { mentioned: true, parts: [{ text: 'Acme is great', kind: 'brand' }] },
+        { mentioned: false, parts: [{ text: 'Try Rival instead.', kind: 'normal' }] },
+        { mentioned: true, parts: [{ text: 'Acme again', kind: 'brand' }] },
+      ] },
+    ]);
+    render(<Results {...baseProps({ results: { p1: result }, fetchAnswers: spy })} />);
+    expect(screen.getAllByText('Acme is great').length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole('button', { name: /Answer 2/ }));
+    expect(spy).toHaveBeenCalledWith('p1');
+    expect(await screen.findByText('Try Rival instead.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Answer 2/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Not mentioned · Visibility 0\/100/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Answer 3/ }));
+    expect(spy).toHaveBeenCalledTimes(1); // loaded once per persona
+    expect(await screen.findByText('Acme again')).toBeInTheDocument();
+  });
+
+  it("says so when an answer can't be loaded", async () => {
+    render(<Results {...baseProps({ results: { p1: result }, fetchAnswers: vi.fn().mockRejectedValue(new Error('404')) })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Answer 2/ }));
+    expect(await screen.findByText(/couldn't be loaded/)).toBeInTheDocument();
   });
 });
 
