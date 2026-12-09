@@ -267,9 +267,20 @@ export interface Gap {
   leaderAnswers: number;
   competitors: NamedCount[];
   evidence: { prompt: string; parts: ResponsePart[] } | null;
+  // The persona's questions the leader wins, which the AEO page should cover.
+  questions?: GapQuestion[];
+  // AI-written page subject, checked server-side; absent means a plain title.
+  pageTopic?: string | null;
   targets: GapTarget[];
   worthLow: number;
   worthHigh: number;
+}
+
+export interface GapQuestion {
+  prompt: string;
+  answers: number;
+  leaderAnswers: number;
+  brandAnswers: number;
 }
 
 export interface ActionItem {
@@ -277,6 +288,8 @@ export interface ActionItem {
   channel: 'AEO' | 'GEO' | 'Programmatic';
   title: string;
   gapId?: string | null;
+  // Every gap it closes; a GEO page several gaps target is one action.
+  gapIds?: string[];
   url?: string | null;
 }
 

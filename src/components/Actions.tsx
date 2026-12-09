@@ -16,7 +16,7 @@ const VIEWS = [
 type ViewId = typeof VIEWS[number]['id'];
 
 const CHANNELS: { id: ActionItem['channel']; line: string }[] = [
-  { id: 'AEO', line: 'Pages on your own site that answer the exact questions buyers ask AI assistants.' },
+  { id: 'AEO', line: 'Pages on your own site covering the topics where AI assistants name a competitor instead of you. Open one to see how we chose it.' },
   { id: 'GEO', line: 'Getting named on the third-party pages that name your competitors and not you.' },
   { id: 'Programmatic', line: "Buying ads on the sites buyers' questions found. It builds reach, not answers, so it adds no projected points." },
 ];
@@ -82,17 +82,84 @@ function WorthChart({ brief }: { brief: ActionsBrief }) {
   );
 }
 
-function ActionRow({ item, gap, onGap }: { item: ActionItem; gap?: Gap; onGap?: (id: string) => void }) {
+// How an AEO page was chosen: the measured questions and counts behind it,
+// and whether its topic is AI-written (labelled) or the plain fallback.
+function AeoReasoning({ gap }: { gap: Gap }) {
+  const questions = gap.questions ?? [];
+  return (
+    <div className="mt-2.5 rounded-[12px] bg-[#FAFAFA] border border-[#EFEFEF] px-4 py-3.5 text-[13px] text-[#555] leading-relaxed space-y-3">
+      <div>
+        <div className={kicker}>Why this page</div>
+        <p className="m-0 mt-1">
+          For {gap.persona}, AI answers named {gap.leader} in {answers(gap.leaderAnswers, gap.answers)} and you
+          in {gap.brandAnswers}. {questions.length === 1 ? 'This is the question' : `These are the ${questions.length} questions`} where
+          at least one answer named {gap.leader} and not you:
+        </p>
+        <ul className="m-0 mt-2 pl-0 list-none space-y-1.5">
+          {questions.map(q => (
+            <li key={q.prompt} className="flex flex-wrap gap-x-3 items-baseline">
+              <span className="text-[#1b1b1b]">“{q.prompt}”</span>
+              <span className="text-[12px] text-[#999] tabular-nums">{gap.leader} {q.leaderAnswers}/{q.answers} · you {q.brandAnswers}/{q.answers}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {gap.credited.length > 0 && (
+        <div>
+          <div className={kicker}>What the answers credit {gap.leader} for</div>
+          <p className="m-0 mt-1">{gap.credited.map(c => `“${c}”`).join(', ')}. Quoted from the answers; worth covering on the page.</p>
+        </div>
+      )}
+      <div>
+        <div className={kicker}>How we chose the topic{gap.pageTopic && <Tag>Suggested</Tag>}</div>
+        <p className="m-0 mt-1">
+          {gap.pageTopic
+            ? 'AI wrote the topic from these questions. We keep it only if it uses words from the questions or the answers, names no brand or number, and isn’t a question itself. The questions and counts above are measured.'
+            : 'No suggested topic passed our checks, so this lists the questions themselves. The questions and counts above are measured.'}
+          {' '}One page on the topic, not a page per question: AI assistants draw on pages that cover a subject well, so one page can win several of these.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// The gaps an action closes; older reports carry only gapId.
+function closes(item: ActionItem, gapsById: Record<string, Gap>): Gap[] {
+  const ids = item.gapIds?.length ? item.gapIds : item.gapId ? [item.gapId] : [];
+  return ids.map(id => gapsById[id]).filter(Boolean);
+}
+
+function ActionRow({ item, gaps, onGap }: { item: ActionItem; gaps: Gap[]; onGap?: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const gap = gaps[0];
+  const explains = item.channel === 'AEO' && gap && (gap.questions?.length ?? 0) > 0;
   return (
     <div className="flex items-start gap-3 py-3 border-t border-[#F2F2F2] first:border-t-0">
       <span className="text-[10.5px] font-bold tracking-[0.04em] text-[#2D6AE0] bg-[#EEF3FE] rounded-full px-2 py-[3px] mt-[1px] flex-shrink-0">{item.channel}</span>
       <div className="flex-1 min-w-0">
-        <div className="text-[14px] text-[#1b1b1b] font-semibold leading-snug break-words">{item.title}</div>
+        {explains ? (
+          <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+            className="text-left text-[14px] text-[#1b1b1b] font-semibold leading-snug break-words bg-transparent border-0 p-0 cursor-pointer hover:text-[#2D6AE0]">
+            {item.title}{gap.pageTopic && <Tag>Suggested</Tag>}
+            <span className="ml-2 text-[12px] font-semibold text-[#2D6AE0] whitespace-nowrap">{open ? 'Hide reasoning ▴' : 'How we chose this ▾'}</span>
+          </button>
+        ) : (
+          <div className="text-[14px] text-[#1b1b1b] font-semibold leading-snug break-words">{item.title}</div>
+        )}
+        {explains && open && <AeoReasoning gap={gap} />}
         <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-[12.5px]">
-          {gap && onGap && (
-            <button type="button" onClick={() => onGap(gap.id)} className="text-[#2D6AE0] font-semibold bg-transparent border-0 p-0 cursor-pointer hover:underline">
-              Closes: {gap.label} →
-            </button>
+          {gaps.length > 0 && onGap && (
+            <span className="text-[#999]">
+              Closes:{' '}
+              {gaps.map((g, i) => (
+                <span key={g.id}>
+                  {i > 0 && ', '}
+                  <button type="button" onClick={() => onGap(g.id)} className="text-[#2D6AE0] font-semibold bg-transparent border-0 p-0 cursor-pointer hover:underline">
+                    {g.label}{i === gaps.length - 1 && ' →'}
+                  </button>
+                </span>
+              ))}
+            </span>
           )}
           {item.url && <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-[#2D6AE0] font-semibold hover:underline">Open page ↗</a>}
         </div>
@@ -115,7 +182,7 @@ function SummaryView({ brief, onGap, onView }: { brief: ActionsBrief; onGap: (id
         <div className={card}>
           <div className="text-[15px] font-semibold mb-1">Where to start</div>
           <div className="text-[13px] text-[#999] mb-2">The first actions for the biggest gaps.</div>
-          {top.map(a => <ActionRow key={a.id} item={a} gap={a.gapId ? gapsById[a.gapId] : undefined} onGap={onGap} />)}
+          {top.map(a => <ActionRow key={a.id} item={a} gaps={closes(a, gapsById)} onGap={onGap} />)}
           <button type="button" onClick={() => onView('plan')} className="mt-2 text-[13px] text-[#2D6AE0] font-semibold bg-transparent border-0 p-0 cursor-pointer hover:underline print:hidden">See the full plan →</button>
         </div>
       )}
@@ -227,7 +294,7 @@ function PlanView({ brief, onGap }: { brief: ActionsBrief; onGap: (id: string) =
           <div key={ch.id} className={card}>
             <div className="text-[15px] font-semibold">{ch.id} <span className="text-[13px] text-[#999] font-normal ml-1">{items.length} {items.length === 1 ? 'action' : 'actions'}</span></div>
             <div className="text-[13px] text-[#999] mb-2 mt-0.5">{ch.line}</div>
-            {items.map(a => <ActionRow key={a.id} item={a} gap={a.gapId ? gapsById[a.gapId] : undefined} onGap={onGap} />)}
+            {items.map(a => <ActionRow key={a.id} item={a} gaps={closes(a, gapsById)} onGap={onGap} />)}
           </div>
         );
       })}

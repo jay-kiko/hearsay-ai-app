@@ -161,6 +161,9 @@ const GAP: Gap = {
   evidence: { prompt: 'Where can we go at night?', parts: [{ text: 'Rival', kind: 'competitor', name: 'Rival' }, { text: ' has a rooftop bar.', kind: 'normal' }] },
   targets: [{ domain: 'timeout.com', url: 'https://timeout.com/x', link: 'https://timeout.com/x#:~:text=Rival', title: 'Romantic things to do',
     passage: 'Book a table at Rival.', reach: 2, surfacedByPersona: true, origin: 'independent' }],
+  questions: [{ prompt: 'Where can we go at night?', answers: 3, leaderAnswers: 3, brandAnswers: 0 },
+    { prompt: 'Somewhere quiet after dinner?', answers: 3, leaderAnswers: 2, brandAnswers: 1 }],
+  pageTopic: 'Late-night rooftop bars for couples',
   worthLow: 4, worthHigh: 7,
 };
 
@@ -168,7 +171,7 @@ const BRIEF: ActionsBrief = {
   score: 40, projectedLow: 44, projectedHigh: 47, assumedRank: 2, assumedSentiment: 'Positive',
   gaps: [GAP], strongest: [],
   actions: [
-    { id: 'g1-aeo', channel: 'AEO', title: 'Publish a page that answers: “Where can we go at night?”', gapId: 'g1' },
+    { id: 'g1-aeo', channel: 'AEO', title: 'Publish a page on: Late-night rooftop bars for couples', gapId: 'g1' },
     { id: 'g1-geo1', channel: 'GEO', title: 'Get named on timeout.com: Romantic things to do', gapId: 'g1', url: 'https://timeout.com/x#:~:text=Rival' },
   ],
   media: { available: true, sites: [], programmatic: [], notProgrammatic: [], unchecked: [],
@@ -200,10 +203,39 @@ describe('Results — Actions', () => {
     expect(screen.getByRole('img', { name: 'Named in answers to Test Persona: Rival 7 of 9 answers, Other 3 of 9 answers, Acme 1 of 9 answers' })).toBeInTheDocument();
   });
 
+  it('explains how an AEO page topic was chosen, from the measured questions', () => {
+    render(<Results {...baseProps({ actions: BRIEF })} />);
+    const [toggle] = screen.getAllByRole('button', { name: /Publish a page on: Late-night rooftop bars.*How we chose this/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('“Somewhere quiet after dinner?”')).toBeInTheDocument();
+    expect(screen.getByText('Rival 2/3 · you 1/3')).toBeInTheDocument();
+    expect(screen.getByText(/AI wrote the topic from these questions/)).toBeInTheDocument();
+  });
+
+  it('says so when no suggested topic passed, and tags none', () => {
+    const plain = { ...GAP, pageTopic: null, generated: false };
+    const brief = { ...BRIEF, gaps: [plain], actions: [{ ...BRIEF.actions[0], title: 'Publish a page covering the 2 questions Rival wins' }] };
+    render(<Results {...baseProps({ actions: brief })} />);
+    expect(screen.queryByText('Suggested')).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /covering the 2 questions Rival wins/ })[0]);
+    expect(screen.getByText(/No suggested topic passed our checks/)).toBeInTheDocument();
+  });
+
   it('opens the gap an action closes', () => {
     render(<Results {...baseProps({ actions: BRIEF })} />);
-    fireEvent.click(screen.getAllByRole('button', { name: /closes: evenings out/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /^evenings out/i })[0]);
     expect(screen.getByRole('button', { name: 'Gaps' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('lists a page several gaps target once, closing each of them', () => {
+    const g2 = { ...GAP, id: 'g2', personaId: 'p2', label: 'Quiet dinners' };
+    const page = { ...BRIEF.actions[1], gapIds: ['g1', 'g2'] };
+    render(<Results {...baseProps({ actions: { ...BRIEF, gaps: [GAP, g2], actions: [page] } })} />);
+    expect(screen.getAllByText('Get named on timeout.com: Romantic things to do')).toHaveLength(2); // Summary + Plan
+    expect(screen.getAllByRole('button', { name: 'Evenings out' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Quiet dinners →' })).toHaveLength(2);
   });
 
   it('notes limited markets for rates, and lists inventory and ads.txt sites', () => {
@@ -214,7 +246,7 @@ describe('Results — Actions', () => {
     const media = { available: true, inventoryAsOf: '2026-10-28', notProgrammatic: ['forum.example'], unchecked: ['blocked.example'],
       programmatic: [{ domain: 'runblog.example', questions: 1, personaIds: ['p1'], sellers: ['Mediavine', 'Google', 'Magnite', 'PubMatic', 'OpenX'] }],
       sites: [{ domain: 'asiaone.com', questions: 2, personaIds: ['p1'], formats: ['Banner'], cpmMin: 0.42, cpmMax: 0.84, bidRequests: 30_500_000 }] };
-    render(<Results {...baseProps({ actions: { ...BRIEF, media, topics: [{ personaId: 'p1', topics: ['date night ideas'] }] } })} />);
+    render(<Results {...baseProps({ actions: { ...BRIEF, gaps: [{ ...GAP, pageTopic: null }], media, topics: [{ personaId: 'p1', topics: ['date night ideas'] }] } })} />);
     expect(screen.getByRole('cell', { name: 'asiaone.com' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '0.42–0.84' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '31M' })).toBeInTheDocument();
