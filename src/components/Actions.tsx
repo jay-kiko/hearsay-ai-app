@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { ActionItem, ActionsBrief, Gap, Persona } from '../types';
-import { buildSitesCsv, buildTopicsCsv, downloadCsv } from '../csv';
+import type { ActionItem, ActionsBrief, Gap, Persona, Publication } from '../types';
+import { buildPublicationsCsv, buildSitesCsv, buildTopicsCsv, downloadCsv } from '../csv';
 
 // Every number here comes from the API, which counts or computes it. Generated
 // text carries an "AI summary" or "Suggested" tag; credited phrases are quoted
@@ -418,7 +418,99 @@ function sellerList(sellers: string[]): React.ReactNode {
   return more > 0 ? <span title={sellers.join(', ')}>{shown} <span className="text-[#999]">+{more} more</span></span> : shown;
 }
 
-function WhereView({ brief, brand, personaTitle }: { brief: ActionsBrief; brand: string; personaTitle: (id: string) => string }) {
+// One dot per persona: filled when that persona's own buyer questions found
+// the site (measured), ringed when the research says they read it (suggested).
+function PersonaDots({ pub, personas }: { pub: Publication; personas: Persona[] }) {
+  const state = (id: string) => pub.foundByPersonaIds.includes(id) ? 'found' : pub.personaIds.includes(id) ? 'suggested' : 'none';
+  const sr = personas.filter(p => state(p.id) !== 'none')
+    .map(p => `${p.title}${state(p.id) === 'found' ? ' (found by their questions)' : ' (suggested)'}`).join(', ');
+  return (
+    <span className="flex gap-1 items-center" role="img" aria-label={sr ? `Reaches: ${sr}` : 'Reaches no persona'}>
+      {personas.map(p => {
+        const st = state(p.id);
+        return <span key={p.id} title={`${p.title}: ${st === 'found' ? 'found by their questions' : st === 'suggested' ? 'suggested' : 'not suggested'}`}
+          className={`w-[9px] h-[9px] rounded-full ${st === 'found' ? 'bg-[#2D6AE0]' : st === 'suggested' ? 'border-2 border-[#2D6AE0]' : 'bg-[#E6E6E6]'}`} />;
+      })}
+    </span>
+  );
+}
+
+function PublicationsCard({ media, personas, slug, personaTitle }: {
+  media: ActionsBrief['media']; personas: Persona[]; slug: string; personaTitle: (id: string) => string;
+}) {
+  const pubs = media.publications ?? [];
+  const reached = new Set(pubs.flatMap(p => [...p.personaIds, ...p.foundByPersonaIds])).size;
+  const found = pubs.filter(p => p.questions > 0).length;
+  return (
+    <div className={card}>
+      <div className="text-[15px] font-semibold">Relevant publications<Tag>Suggested</Tag></div>
+      <p className="text-[13px] text-[#999] mt-0.5 mb-3 leading-relaxed">
+        Titles your buyers read, researched for your category, market and personas. Bought direct with each publisher:
+        sponsored features, newsletters and events. Like ads, direct buys add no projected points.
+      </p>
+      {media.publicationsNote && <p className="text-[13px] text-[#8a6a2a] bg-[#FBF5E8] rounded-[10px] px-3.5 py-2.5 mt-0 mb-3">{media.publicationsNote}</p>}
+      {pubs.length === 0 ? (
+        !media.publicationsNote && <p className="text-[13px] text-[#999] m-0">No title passed our checks this run.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-3 mb-4">
+            {[['Titles', String(pubs.length)], ['Personas reached', `${reached} of ${personas.length}`], ["Found by buyers' questions", `${found} of ${pubs.length}`]].map(([k, v]) => (
+              <div key={k} className="rounded-[10px] bg-[#F7F8FA] px-3.5 py-2.5">
+                <div className="text-[11.5px] text-[#999] font-bold uppercase tracking-[0.05em]">{k}</div>
+                <div className="text-[17px] font-bold text-[#1b1b1b] mt-0.5 tabular-nums">{v}</div>
+              </div>
+            ))}
+          </div>
+          <div className="overflow-x-auto -mx-[26px]">
+            <table className="w-full min-w-[760px] border-collapse text-[13px] text-[#444]">
+              <thead>
+                <tr className="text-left text-[11px] text-[#9A9A9A] tracking-[0.05em] uppercase border-y border-[#F0F0F0]">
+                  {['Publication', 'Reaches', 'Why it fits', 'Formats', 'In this run'].map(h => <th key={h} className={th}>{h}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {pubs.map(p => (
+                  <tr key={p.domain} className="border-b border-[#F4F4F4] last:border-b-0 align-top">
+                    <td className={td}>
+                      <div className="font-semibold text-[#1b1b1b]">{p.name}</div>
+                      <div className="text-[12px] text-[#999]">{[p.kind, p.language, p.market].filter(Boolean).join(' · ')}</div>
+                      <a href={`https://${p.domain}/`} target="_blank" rel="noopener noreferrer" className="text-[12px] text-[#2D6AE0] hover:underline">{p.domain} ↗</a>
+                    </td>
+                    <td className={td}><PersonaDots pub={p} personas={personas} /></td>
+                    <td className={td}>{p.why || '—'}</td>
+                    <td className={td}>
+                      {p.formats.length > 0 ? (
+                        <>{p.formats.join(', ')}{p.advertiseUrl && <div><a href={p.advertiseUrl} target="_blank" rel="noopener noreferrer" className="text-[12px] text-[#2D6AE0] hover:underline">From their advertise page ↗</a></div>}</>
+                      ) : <span className="text-[#999]">Ask the publisher</span>}
+                    </td>
+                    <td className={td}>
+                      {p.questions > 0 || p.namedInAnswers > 0 ? (
+                        <span>
+                          {p.questions > 0 && <>Found by {p.questions} buyer {p.questions === 1 ? 'question' : 'questions'}</>}
+                          {p.questions > 0 && p.namedInAnswers > 0 && ' · '}
+                          {p.namedInAnswers > 0 && <>named in {p.namedInAnswers} {p.namedInAnswers === 1 ? 'answer' : 'answers'}</>}
+                        </span>
+                      ) : <span className="text-[#999]">Not found or named</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-[12px] text-[#999] mt-3 mb-0 leading-relaxed">
+            Dots, in order: {personas.map(p => p.title).join(', ')}. Filled: that persona's own questions found the site.
+            Ringed: suggested by the research. Each site was checked to load; formats are read from the publisher's own
+            advertise page, never guessed. A title AI answers already name, or buyers' questions already find, does double duty.
+          </p>
+          <button type="button" onClick={() => downloadCsv(`${slug}-publications.csv`, buildPublicationsCsv(pubs, personaTitle))}
+            className="mt-3 bg-white border border-[#DADADA] text-[#444] rounded-[10px] px-4 py-2.5 text-[13.5px] font-semibold cursor-pointer hover:bg-[#F8F8F8] print:hidden">Export publications</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function WhereView({ brief, brand, personas, personaTitle }: { brief: ActionsBrief; brand: string; personas: Persona[]; personaTitle: (id: string) => string }) {
   const media = brief.media;
   if (!media.available) {
     // Reports from before ads.txt, outside Singapore.
@@ -477,6 +569,7 @@ function WhereView({ brief, brand, personaTitle }: { brief: ActionsBrief; brand:
           </div>
         </div>
       )}
+      {media.publications !== undefined && <PublicationsCard media={media} personas={personas} slug={slug} personaTitle={personaTitle} />}
       <div className="flex gap-2.5 flex-wrap print:hidden">
         {media.sites.length + programmatic.length > 0 && (
           <button type="button" onClick={() => downloadCsv(`${slug}-media-sites.csv`, buildSitesCsv(media, personaTitle))}
@@ -528,10 +621,10 @@ export function ActionsTab({ brief, brand, personas }: { brief?: ActionsBrief | 
       </nav>
       {panel('summary', 'Summary', <SummaryView brief={brief} onGap={openGap} onView={setView} />)}
       {panel('gaps', 'Gaps', brief.gaps.length === 0
-        ? <div className={`${card} text-[13.5px] text-[#999]`}>No listed competitor is named more often than you with any persona, so there's no gap to close.</div>
+        ? <div className={`${card} text-[13.5px] text-[#999]`}>No brand beats you on any question, and no persona hears you described negatively, so there's no gap to close.</div>
         : brief.gaps.map((g, i) => <GapCard key={g.id} gap={g} n={i + 1} brand={brand} />))}
       {panel('plan', 'Plan', <PlanView brief={brief} onGap={openGap} />)}
-      {panel('where', 'Where to show up', <WhereView brief={brief} brand={brand} personaTitle={personaTitle} />)}
+      {panel('where', 'Where to show up', <WhereView brief={brief} brand={brand} personas={personas} personaTitle={personaTitle} />)}
     </div>
   );
 }

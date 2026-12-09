@@ -785,6 +785,7 @@ export default function App() {
         <Results
           brand={brand}
           industry={industry}
+          market={state.market}
           personas={personas}
           competitors={competitors}
           results={liveResults}

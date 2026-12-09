@@ -1,4 +1,4 @@
-import type { MediaPlan, Overview, Persona, PersonaResult, Product } from './types';
+import type { MediaPlan, Overview, Persona, PersonaResult, Product, Publication } from './types';
 
 function csvValue(value: string | number): string {
   const str = String(value);
@@ -56,6 +56,20 @@ export function buildSitesCsv(media: MediaPlan, personaTitle: (id: string) => st
   for (const s of media.programmatic) {
     csv += csvRow([s.domain, 'Sold programmatically', s.personaIds.map(personaTitle).join(' | '), s.questions,
       s.sellers.join(' | '), '', '', '', '']);
+  }
+  return csv;
+}
+
+// Relevant publications for direct buys; which columns are AI research and
+// which are measured is in the header.
+export function buildPublicationsCsv(pubs: Publication[], personaTitle: (id: string) => string): string {
+  let csv = csvRow(['Publication', 'Domain', 'Kind (suggested)', 'Language (suggested)', 'Market (suggested)',
+    'Read by (suggested)', 'Why it fits (suggested)', 'Found by questions from (measured)', 'Buyer questions (measured)',
+    'Answers naming it (measured)', 'Formats (from its advertise page)', 'Advertise page']);
+  for (const p of pubs) {
+    csv += csvRow([p.name, p.domain, p.kind, p.language, p.market, p.personaIds.map(personaTitle).join(' | '), p.why,
+      p.foundByPersonaIds.map(personaTitle).join(' | '), p.questions, p.namedInAnswers, p.formats.join(' | '),
+      p.advertiseUrl ?? '']);
   }
   return csv;
 }

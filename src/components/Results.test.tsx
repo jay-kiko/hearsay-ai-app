@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Results } from './Results';
 import { NOT_LISTED, groupUnlisted, topProducts } from '../products';
 import type { Persona, PersonaResult, Product, Overview, Sources, ScoreComponent, ScoreDetail, CompetitorDiagnosis, RadarCategory, ActionsBrief, Gap } from '../types';
@@ -273,6 +273,46 @@ describe('Results — Actions', () => {
     expect(screen.getByText(/Couldn't check \(the site blocked us\): blocked.example/)).toBeInTheDocument();
     expect(screen.getByText('date night ideas')).toBeInTheDocument();
     expect(screen.getByText('Suggested')).toBeInTheDocument();
+  });
+
+  it('lists relevant publications, keeping suggested and measured apart', () => {
+    const pubs = [
+      { name: 'TTG Asia', domain: 'ttgasia.com', kind: 'Trade', language: 'English', market: 'Asia', why: 'Read by venue buyers.',
+        personaIds: ['p1'], foundByPersonaIds: [], questions: 0, namedInAnswers: 2, formats: ['Newsletter', 'Events'],
+        advertiseUrl: 'https://ttgasia.com/media-kit' },
+      { name: 'Quiet Mag', domain: 'quiet.example', kind: 'Consumer', language: 'English', market: 'Singapore', why: '',
+        personaIds: [], foundByPersonaIds: ['p1'], questions: 1, namedInAnswers: 0, formats: [] },
+    ];
+    render(<Results {...baseProps({ actions: { ...BRIEF, media: { ...BRIEF.media, publications: pubs, publicationsNote: null } } })} />);
+    expect(screen.getByText('Relevant publications')).toBeInTheDocument();
+    expect(screen.getByText('Newsletter, Events')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /From their advertise page/ })).toHaveAttribute('href', 'https://ttgasia.com/media-kit');
+    expect(screen.getByText('Ask the publisher')).toBeInTheDocument(); // no page read: never guessed
+    expect(screen.getByText('named in 2 answers')).toBeInTheDocument();
+    expect(screen.getByText('Found by 1 buyer question')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Reaches: Test Persona (suggested)' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Reaches: Test Persona (found by their questions)' })).toBeInTheDocument();
+  });
+
+  it('says why there are no publications, and shows none for older reports', () => {
+    const { unmount } = render(<Results {...baseProps({ actions: { ...BRIEF, media: { ...BRIEF.media, publications: [], publicationsNote: "Publications couldn't be researched this run." } } })} />);
+    expect(screen.getByText("Publications couldn't be researched this run.")).toBeInTheDocument();
+    unmount();
+    render(<Results {...baseProps({ actions: BRIEF })} />);
+    expect(screen.queryByText('Relevant publications')).not.toBeInTheDocument();
+  });
+
+  it('prints a KIKO report from the same figures the screen shows', () => {
+    render(<Results {...baseProps({ market: 'Singapore', actions: BRIEF })} />);
+    expect(document.querySelector('.print-report')).toBeNull(); // only while printing
+    act(() => { window.dispatchEvent(new Event('beforeprint')); });
+    const report = document.querySelector('.print-report') as HTMLElement;
+    expect(report).not.toBeNull();
+    expect(report.parentElement).toBe(document.body); // outside #root, which print hides
+    expect(report.textContent).toContain('Acme · Widgets · Singapore');
+    expect(report.textContent).toContain('Competitive leaderboard');
+    expect(report.textContent).toContain('Visibility heatmap');
+    expect(report.textContent).toContain(`Worth +${GAP.worthLow} to +${GAP.worthHigh} points.`);
   });
 
   it('feeds the Biggest Opportunity card from the top gap', () => {

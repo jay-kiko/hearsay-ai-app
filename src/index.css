@@ -40,9 +40,39 @@ body {
   color: #B6B6B6;
 }
 
+/* Export PDF prints the report (PrintReport), never the app. */
+.print-report {
+  display: none;
+}
+
 @media print {
   @page {
-    margin: 14mm 12mm;
+    size: letter;
+    margin: 0;
+  }
+  body {
+    background: white;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #root {
+    display: none;
+  }
+  .print-report {
+    display: block;
+  }
+  .report-page {
+    position: relative;
+    width: 8.5in;
+    /* Grows onto another sheet rather than clipping a long page. */
+    min-height: 11in;
+    break-after: page;
+  }
+  .report-page:last-child {
+    break-after: auto;
+  }
+  .report-page tr {
+    break-inside: avoid;
   }
 }
 

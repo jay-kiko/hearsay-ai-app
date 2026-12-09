@@ -321,8 +321,28 @@ export interface ProgrammaticSite {
   sellers: string[];
 }
 
+// A title the market's buyers read, for direct buys. Which titles, kind,
+// language, market, why and personaIds are AI research (Suggested); the
+// rest is measured. Absent in reports before 2026-12-09.
+export interface Publication {
+  name: string;
+  domain: string;
+  kind: string;
+  language: string;
+  market: string;
+  why: string;
+  personaIds: string[];
+  foundByPersonaIds: string[]; // measured: their own buyer questions found the site
+  questions: number; // measured: buyer questions that found it
+  namedInAnswers: number; // measured: answers naming it
+  formats: string[]; // measured: from its own advertise page
+  advertiseUrl?: string | null;
+}
+
 export interface MediaPlan {
   available: boolean;
+  publications?: Publication[];
+  publicationsNote?: string | null;
   sites: MediaSite[]; // in the ad inventory, with rates
   programmatic: ProgrammaticSite[];
   notProgrammatic: string[]; // no ads.txt

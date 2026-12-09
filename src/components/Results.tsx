@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import type { ActionsBrief, Competitor, Gap, CompetitorDiagnosis, HeadlineBreakdown, Persona, PersonaExchange, PersonaOpportunity, PersonaResult, ResponsePart, StoredPromptAnswers, Product, Overview, RadarCategory, Receipt, ScoreComponent, ScoreDetail, Sources, SourceIntel, SourceQuery, Sentiment } from '../types';
+import { personaStats } from '../personaStats';
 import { groupUnlisted, topProducts } from '../products';
 import { buildReportCsv, downloadCsv } from '../csv';
 import { ActionsTab } from './Actions';
+import { PrintReport } from './PrintReport';
 
 interface ResultsProps {
   brand: string;
   industry: string;
+  // The chosen market (absent: global); the PDF report names it.
+  market?: string | null;
   personas: Persona[];
   competitors: Competitor[];
   results: Record<string, PersonaResult>;
@@ -75,34 +79,6 @@ function countWord(n: number): string {
   return n === 1 ? 'One' : n === 2 ? 'Two' : n === 3 ? 'Three' : String(n);
 }
 
-// Every figure here is counted from the persona's stored answers (samples),
-// the same answers the headline and Actions count.
-interface PersonaStats {
-  answers: number;
-  // Per question, whether each of its answers named you (each is asked several times).
-  byQuestion: boolean[][];
-  named: number;
-  usualRank: number | null;
-  tones: Record<Sentiment, number>;
-  // The brand named in the most of this persona's answers other than yours.
-  rival: { name: string; answers: number } | null;
-}
-
-function personaStats(r: PersonaResult, brand: string): PersonaStats {
-  const samples = r.exchanges.flatMap(ex => ex.samples ?? [{ mentioned: ex.mentioned, sentiment: ex.sentiment, rank: ex.rank, vis: ex.vis, names: [] }]);
-  const named = samples.filter(s => s.mentioned);
-  const ranks = named.map(s => s.rank).filter((x): x is number => x != null).sort((a, b) => a - b);
-  // Median, halves rounded up (as the API rounds): 1.5 reads as #2.
-  const mid = ranks.length ? (ranks[(ranks.length - 1) >> 1] + ranks[ranks.length >> 1]) / 2 : null;
-  const tones: Record<Sentiment, number> = { Positive: 0, Neutral: 0, Negative: 0 };
-  for (const s of named) tones[s.sentiment] += 1;
-  const counts = new Map<string, number>();
-  for (const s of samples) for (const n of new Set(s.names)) if (n !== brand) counts.set(n, (counts.get(n) ?? 0) + 1);
-  const [top] = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const byQuestion = r.exchanges.map(ex => (ex.samples ?? [{ mentioned: ex.mentioned }]).map(a => a.mentioned));
-  return { answers: samples.length, byQuestion, named: named.length, usualRank: mid == null ? null : Math.floor(mid + 0.5), tones,
-    rival: top ? { name: top[0], answers: top[1] } : null };
-}
 
 // Positive / neutral / negative as one thin bar; the count is in its label.
 function ToneBar({ tones }: { tones: Record<Sentiment, number> }) {
@@ -954,7 +930,7 @@ function TabPanel({ active, children }: { active: boolean; children: React.React
   return <div className={active ? '' : 'hidden print:block'}>{children}</div>;
 }
 
-export function Results({ brand, industry, personas, results, overview, products, sources, scoreBreakdown, headline, competitorDiagnosis, radar, actions, fetchAnswers, insightsNote, onGoHome }: ResultsProps) {
+export function Results({ brand, industry, market, personas, results, overview, products, sources, scoreBreakdown, headline, competitorDiagnosis, radar, actions, fetchAnswers, insightsNote, onGoHome }: ResultsProps) {
   const [answers, setAnswers] = useState<Record<string, StoredAnswers>>({});
   const loadAnswers = (personaId: string) => {
     if (!fetchAnswers) {
@@ -992,6 +968,9 @@ export function Results({ brand, industry, personas, results, overview, products
 
   return (
     <div className="max-w-[1080px] mx-auto px-4 sm:px-7 py-10 pb-[110px] animate-fadeUp">
+      <PrintReport brand={brand} industry={industry} market={market} personas={personas} results={results}
+        overview={overview} products={products} sources={sources} headline={headline}
+        competitorDiagnosis={competitorDiagnosis} actions={actions} />
       {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4 mb-7">
         <div>
