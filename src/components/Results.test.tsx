@@ -223,6 +223,20 @@ describe('Results — Actions', () => {
     expect(screen.getByText(/No suggested topic passed our checks/)).toBeInTheDocument();
   });
 
+  it('shows a tone gap with its negative answers, and no target pages', () => {
+    const tone: Gap = { ...GAP, id: 'g2', kind: 'tone', label: 'Student pricing', leader: '', leaderAnswers: 0, competitors: [],
+      answers: 6, brandAnswers: 6, negativeAnswers: 2, credited: ['pricey for students'], targets: [], pageTopic: null,
+      statement: 'AI calls you pricey for students.',
+      questions: [{ prompt: 'Cheapest PDF editor for a student?', answers: 3, leaderAnswers: 0, brandAnswers: 3, negativeAnswers: 2 }] };
+    render(<Results {...baseProps({ actions: { ...BRIEF, gaps: [GAP, tone], actions: [] } })} />);
+    expect(screen.getByText(/Gap 2 · Test Persona · Negative tone/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Answers to Test Persona that name you: 2 negative, 4 positive or neutral' })).toBeInTheDocument();
+    expect(screen.getByText(/The answers criticise you for/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Pages that name/)).toHaveLength(1); // the named-instead gap only
+    // The persona table sums both gaps behind one link.
+    expect(screen.getByRole('button', { name: /Gaps \+8–14 pts · negative tone/ })).toBeInTheDocument();
+  });
+
   it('opens the gap an action closes', () => {
     render(<Results {...baseProps({ actions: BRIEF })} />);
     fireEvent.click(screen.getAllByRole('button', { name: /^evenings out/i })[0]);

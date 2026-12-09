@@ -124,7 +124,8 @@ function PersonaVisibilityTable({ personas, results, brand, gaps, onActions }: {
 }) {
   const selected = personas.filter(p => p.selected && results[p.id]);
   const zeroVis = selected.filter(p => results[p.id].vis === 0);
-  const gapFor = Object.fromEntries(gaps.map(g => [g.personaId, g]));
+  // A persona can have a named-instead gap and a tone gap: one link, both summed.
+  const gapsOf = (id: string) => gaps.filter(g => g.personaId === id);
   const asks = selected.map(p => personaStats(results[p.id], brand)).find(st => st.byQuestion.length);
 
   return (
@@ -148,7 +149,7 @@ function PersonaVisibilityTable({ personas, results, brand, gaps, onActions }: {
             const r = results[p.id];
             const st = personaStats(r, brand);
             const color = visibilityTierColor(r.vis);
-            const gap = gapFor[p.id];
+            const mine = gapsOf(p.id);
             const tied = !!st.rival && st.named > 0 && st.rival.answers === st.named;
             const youLead = !st.rival || st.rival.answers < st.named;
             return (
@@ -181,10 +182,11 @@ function PersonaVisibilityTable({ personas, results, brand, gaps, onActions }: {
                 </span>
                 <span className="flex flex-col items-start gap-1">
                   <PersonaOpportunityBadge opportunity={r.opportunity} />
-                  {gap && (
-                    <button type="button" onClick={onActions} title="Open this gap in Actions"
+                  {mine.length > 0 && (
+                    <button type="button" onClick={onActions} title="Open in Actions"
                       className="text-[12px] text-[#2D6AE0] font-semibold bg-transparent border-0 p-0 cursor-pointer hover:underline print:hidden">
-                      Gap +{gap.worthLow}–{gap.worthHigh} pts →
+                      {mine.length > 1 ? 'Gaps' : 'Gap'} +{mine.reduce((n, g) => n + g.worthLow, 0)}–{mine.reduce((n, g) => n + g.worthHigh, 0)} pts
+                      {mine.some(g => g.kind === 'tone') && ' · negative tone'} →
                     </button>
                   )}
                 </span>
@@ -967,9 +969,12 @@ export function Results({ brand, industry, personas, results, overview, products
   const selected = personas.filter(p => p.selected);
   const [openResult, setOpenResult] = useState<string | null>(selected[0]?.id ?? null);
   const [tab, setTab] = useState<TabId>('overview');
-  const positiveCount = selected.filter(p => results[p.id]?.sentiment === 'Positive').length;
-  const neutralCount = selected.filter(p => results[p.id]?.sentiment === 'Neutral').length;
-  const negativeCount = selected.filter(p => results[p.id]?.sentiment === 'Negative').length;
+  // Answers naming the brand, the same count as the breakdown's Sentiment.
+  // Older reports lack it; they fall back to each persona's first answer.
+  const byPersona = (s: string) => selected.filter(p => results[p.id]?.sentiment === s).length;
+  const positiveCount = overview.positive ?? byPersona('Positive');
+  const neutralCount = overview.neutral ?? byPersona('Neutral');
+  const negativeCount = overview.negative ?? byPersona('Negative');
   const topCompetitorCount = overview.topCompetitor ? products.find(p => p.name === overview.topCompetitor)?.count ?? 0 : 0;
   const today = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const totalPromptsRun = Object.values(results).reduce((sum, r) => sum + r.exchanges.length, 0);
@@ -980,7 +985,9 @@ export function Results({ brand, industry, personas, results, overview, products
   // worth; reports from before Actions fall back to the diagnosis's first gap.
   const topGap = actions?.gaps[0];
   const biggestOpportunity = topGap
-    ? `${topGap.label}: ${topGap.leader} leads, worth +${topGap.worthLow} to +${topGap.worthHigh} pts`
+    ? topGap.kind === 'tone'
+      ? `${topGap.label}: ${topGap.negativeAnswers} of ${topGap.answers} answers naming you are negative`
+      : `${topGap.label}: ${topGap.leader} leads, worth +${topGap.worthLow} to +${topGap.worthHigh} pts`
     : competitorDiagnosis.gaps[0] ?? null;
 
   return (

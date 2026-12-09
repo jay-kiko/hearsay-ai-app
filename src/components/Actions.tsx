@@ -77,6 +77,7 @@ function WorthChart({ brief }: { brief: ActionsBrief }) {
         Visibility Score if each gap closes, worked out with the same formula as your score. Solid: you're named in half
         of the answers that miss you now; light: in all of them. Assumes you're placed #{brief.assumedRank} with a{' '}
         {brief.assumedSentiment.toLowerCase()} tone, as you are where you're named today.
+        {brief.gaps.some(g => g.kind === 'tone') && ' For a tone gap, solid: its negative answers turn neutral; light: positive.'}
       </figcaption>
     </figure>
   );
@@ -86,14 +87,60 @@ function WorthChart({ brief }: { brief: ActionsBrief }) {
 // and whether its topic is AI-written (labelled) or the plain fallback.
 function AeoReasoning({ gap }: { gap: Gap }) {
   const questions = gap.questions ?? [];
+  if (gap.kind === 'tone') {
+    return (
+      <div className="mt-2.5 rounded-[12px] bg-[#FAFAFA] border border-[#EFEFEF] px-4 py-3.5 text-[13px] text-[#555] leading-relaxed space-y-3">
+        <div>
+          <div className={kicker}>Why this page</div>
+          <p className="m-0 mt-1">
+            For {gap.persona}, {gap.negativeAnswers} of the {gap.answers} answers that name you describe you negatively.
+            {' '}{questions.length === 1 ? 'They came from this question:' : `They came from these ${questions.length} questions:`}
+          </p>
+          <ul className="m-0 mt-2 pl-0 list-none space-y-1.5">
+            {questions.map(q => (
+              <li key={q.prompt} className="flex flex-wrap gap-x-3 items-baseline">
+                <span className="text-[#1b1b1b]">“{q.prompt}”</span>
+                <span className="text-[12px] text-[#999] tabular-nums">{q.negativeAnswers ?? 0} negative of {q.brandAnswers} naming you</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {gap.credited.length > 0 && (
+          <div>
+            <div className={kicker}>What the answers criticise</div>
+            <p className="m-0 mt-1">{gap.credited.map(c => `“${c}”`).join(', ')}. Quoted from the answers; the page should answer it directly.</p>
+          </div>
+        )}
+        <div>
+          <div className={kicker}>How we chose the topic{gap.pageTopic && <Tag>Suggested</Tag>}</div>
+          <p className="m-0 mt-1">
+            {gap.pageTopic
+              ? 'AI wrote the topic from these answers. We keep it only if it uses words from the questions or the criticism, names no brand or number, and isn’t a question itself. The counts above are measured.'
+              : 'No suggested topic passed our checks, so this names the criticism itself. The counts above are measured.'}
+            {' '}AI assistants repeat what pages say about you, so a clear page on the point they criticise gives them something else to draw on.
+          </p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="mt-2.5 rounded-[12px] bg-[#FAFAFA] border border-[#EFEFEF] px-4 py-3.5 text-[13px] text-[#555] leading-relaxed space-y-3">
       <div>
         <div className={kicker}>Why this page</div>
         <p className="m-0 mt-1">
-          For {gap.persona}, AI answers named {gap.leader} in {answers(gap.leaderAnswers, gap.answers)} and you
-          in {gap.brandAnswers}. {questions.length === 1 ? 'This is the question' : `These are the ${questions.length} questions`} where
-          at least one answer named {gap.leader} and not you:
+          {gap.kind ? (
+            <>
+              {gap.persona} loses {questions.length === 1 ? 'this question' : `these ${questions.length} questions`}: another
+              brand is named in more of the answers than you (in at least 2 of them, so one odd answer doesn't count), or
+              you're in none. Across them, AI named {gap.leader} in {answers(gap.leaderAnswers, gap.answers)} and you in {gap.brandAnswers}:
+            </>
+          ) : (
+            <>
+              For {gap.persona}, AI answers named {gap.leader} in {answers(gap.leaderAnswers, gap.answers)} and you
+              in {gap.brandAnswers}. {questions.length === 1 ? 'This is the question' : `These are the ${questions.length} questions`} where
+              at least one answer named {gap.leader} and not you:
+            </>
+          )}
         </p>
         <ul className="m-0 mt-2 pl-0 list-none space-y-1.5">
           {questions.map(q => (
@@ -194,7 +241,7 @@ function SummaryView({ brief, onGap, onView }: { brief: ActionsBrief; onGap: (id
 
 function Bars({ gap, brand }: { gap: Gap; brand: string }) {
   const rows = [...gap.competitors.map(c => ({ name: c.name, n: c.answers, you: false })), { name: brand, n: gap.brandAnswers, you: true }];
-  const label = `Named in answers to ${gap.persona}: ` + rows.map(r => `${r.name} ${answers(r.n, gap.answers)}`).join(', ');
+  const label = `Named in answers to ${gap.persona}${gap.kind ? "'s questions you lose" : ''}: ` + rows.map(r => `${r.name} ${answers(r.n, gap.answers)}`).join(', ');
   return (
     <div role="img" aria-label={label} className="flex flex-col gap-2">
       {rows.map(r => (
@@ -210,10 +257,30 @@ function Bars({ gap, brand }: { gap: Gap; brand: string }) {
   );
 }
 
+function ToneBars({ gap }: { gap: Gap }) {
+  const neg = gap.negativeAnswers ?? 0;
+  const rows = [{ name: 'Negative', n: neg, color: '#D2603F' }, { name: 'Positive or neutral', n: gap.answers - neg, color: '#1E9E6A' }];
+  return (
+    <div role="img" aria-label={`Answers to ${gap.persona} that name you: ${neg} negative, ${gap.answers - neg} positive or neutral`} className="flex flex-col gap-2">
+      {rows.map(r => (
+        <div key={r.name} className="grid grid-cols-[minmax(90px,140px)_1fr_auto] items-center gap-3 text-[13px]">
+          <span className="text-[#555]">{r.name}</span>
+          <span className="h-[10px] bg-[#F4F6FA] rounded-full overflow-hidden">
+            <span className="block h-full rounded-full" style={{ width: `${gap.answers ? (r.n / gap.answers) * 100 : 0}%`, background: r.color }} />
+          </span>
+          <span className="text-[#555] tabular-nums">{r.n}/{gap.answers}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function GapCard({ gap, n, brand }: { gap: Gap; n: number; brand: string }) {
+  const tone = gap.kind === 'tone';
+  const lost = gap.questions?.length ?? 0;
   return (
     <article id={`gap-${gap.id}`} tabIndex={-1} aria-labelledby={`gap-h-${gap.id}`} className={`${card} scroll-mt-6 focus:outline-none`}>
-      <div className={kicker}>Gap {n} · {gap.persona}</div>
+      <div className={kicker}>Gap {n} · {gap.persona}{tone && ' · Negative tone'}</div>
       <p id={`gap-h-${gap.id}`} className="text-[16px] leading-snug text-[#1b1b1b] font-semibold mt-2 mb-0">
         {gap.statement}{gap.generated && <Tag>AI summary</Tag>}
       </p>
@@ -231,30 +298,40 @@ function GapCard({ gap, n, brand }: { gap: Gap; n: number; brand: string }) {
                   return <span key={j}>{pt.text}</span>;
                 })}
               </blockquote>
-              <div className="text-[12px] text-[#999] mt-2">One of the answers to this persona that names {gap.leader} and not you.</div>
+              <div className="text-[12px] text-[#999] mt-2">
+                {tone ? 'One of the answers to this persona that describes you negatively.'
+                  : `One of the answers to ${gap.kind ? 'these questions' : 'this persona'} that names ${gap.leader} and not you.`}
+              </div>
             </>
           ) : (
             <div className="text-[13px] text-[#999] mt-2">No stored answer to quote for this gap.</div>
           )}
         </div>
         <div>
-          <div className={kicker}>Named in answers to this persona</div>
-          <div className="mt-3"><Bars gap={gap} brand={brand} /></div>
+          <div className={kicker}>
+            {tone ? 'Tone of the answers naming you'
+              : gap.kind ? `Named in answers to the ${lost === 1 ? 'question' : `${lost} questions`} you lose`
+              : 'Named in answers to this persona'}
+          </div>
+          <div className="mt-3">{tone ? <ToneBars gap={gap} /> : <Bars gap={gap} brand={brand} />}</div>
           {gap.credited.length > 0 && (
             <div className="mt-4 text-[13px] text-[#555] leading-relaxed">
-              <span className="font-semibold text-[#1b1b1b]">{gap.leader}</span> is credited with{' '}
+              {tone ? 'The answers criticise you for ' : <><span className="font-semibold text-[#1b1b1b]">{gap.leader}</span> is credited with{' '}</>}
               {gap.credited.map((c, i) => <span key={c}>{i > 0 && ', '}<q className="text-[#1b1b1b]">{c}</q></span>)}.
             </div>
           )}
           <div className="mt-4 rounded-[10px] bg-[#F4F6FA] px-4 py-3">
             <div className={kicker}>Worth if closed</div>
             <div className="text-[18px] font-bold text-[#1b1b1b] mt-1">{points(gap.worthLow, gap.worthHigh)} points</div>
-            <div className="text-[12px] text-[#888] mt-0.5">Projected Visibility, if you're named in these answers.</div>
+            <div className="text-[12px] text-[#888] mt-0.5">
+              {tone ? 'Projected Visibility, if these answers turned neutral (low) or positive (high). Sentiment is 10% of the score, so this is small; the tone itself is the problem.'
+                : "Projected Visibility, if you're named in these answers."}
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="mt-5 pt-4 border-t border-[#F2F2F2]">
+      {!tone && <div className="mt-5 pt-4 border-t border-[#F2F2F2]">
         <div className={kicker}>Pages that name {gap.leader} and not you</div>
         {gap.targets.length === 0 ? (
           <div className="text-[13px] text-[#999] mt-2">No page buyers' questions found names {gap.leader} without you. Their lead comes from the answers themselves.</div>
@@ -276,7 +353,7 @@ function GapCard({ gap, n, brand }: { gap: Gap; n: number; brand: string }) {
             ))}
           </ul>
         )}
-      </div>
+      </div>}
     </article>
   );
 }

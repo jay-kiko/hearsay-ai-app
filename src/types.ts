@@ -176,6 +176,10 @@ export interface Overview {
   total: number;
   mentionRate: number;
   avgSentiment: Sentiment;
+  // Answers naming the brand, by tone (absent in reports before 2026-12-09).
+  positive?: number;
+  neutral?: number;
+  negative?: number;
   topCompetitor: string | null;
   failedCount: number; // personas that failed entirely
   failedPrompts?: number; // prompts that failed inside otherwise successful personas
@@ -255,6 +259,11 @@ export interface GapTarget {
 
 export interface Gap {
   id: string;
+  // named_instead: questions another brand wins; tone: answers run you down.
+  // Absent in reports before 2026-12-09 (all named_instead, summed per persona).
+  kind?: 'named_instead' | 'tone';
+  // Tone gaps: answers naming you that are negative.
+  negativeAnswers?: number;
   personaId: string;
   persona: string;
   label: string;
@@ -281,6 +290,7 @@ export interface GapQuestion {
   answers: number;
   leaderAnswers: number;
   brandAnswers: number;
+  negativeAnswers?: number;
 }
 
 export interface ActionItem {
