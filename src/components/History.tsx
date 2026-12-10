@@ -8,6 +8,7 @@ interface HistoryProps {
   viewOnly: boolean;
   onOpen: (jobId: string) => Promise<void>;
   onGoHome: () => void;
+  onChangeCode?: () => void;
 }
 
 function scoreColor(score: number): string {
@@ -18,7 +19,7 @@ function scoreColor(score: number): string {
 
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export function History({ accessCode, viewOnly, onOpen, onGoHome }: HistoryProps) {
+export function History({ accessCode, viewOnly, onOpen, onGoHome, onChangeCode }: HistoryProps) {
   const [reports, setReports] = useState<ReportSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -58,6 +59,12 @@ export function History({ accessCode, viewOnly, onOpen, onGoHome }: HistoryProps
       {viewOnly && (
         <div role="status" className="mb-5 rounded-[12px] border border-[#F0DDB8] bg-[#FBF2E2] px-4 py-3 text-[13.5px] text-[#7A5A1C] leading-relaxed">
           This access code has no runs left. You can still open the reports it ran; ask for a new code to run another analysis.
+          {onChangeCode && (
+            <button type="button" onClick={onChangeCode}
+              className="ml-1.5 bg-transparent border-0 p-0 text-[13.5px] font-semibold text-[#7A5A1C] underline cursor-pointer hover:text-[#5a4214]">
+              Enter a new code
+            </button>
+          )}
         </div>
       )}
       {error && <div role="alert" className="mb-5 rounded-[12px] border border-[#F0D2C4] bg-[#FBEDE8] px-4 py-3 text-[13.5px] text-[#8a4530]">{error}</div>}

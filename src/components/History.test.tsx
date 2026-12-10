@@ -29,6 +29,14 @@ describe('History', () => {
     expect(screen.queryByRole('button', { name: '+ New Analysis' })).not.toBeInTheDocument();
   });
 
+  it('with a used-up code: offers to enter a new one', async () => {
+    vi.spyOn(api, 'listReports').mockResolvedValue([]);
+    const onChangeCode = vi.fn();
+    render(<History accessCode="AAAA-BBBB" viewOnly onOpen={vi.fn()} onGoHome={() => {}} onChangeCode={onChangeCode} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enter a new code' }));
+    expect(onChangeCode).toHaveBeenCalled();
+  });
+
   it('shows an empty state, and errors from opening a report', async () => {
     vi.spyOn(api, 'listReports').mockResolvedValue([]);
     const { unmount } = render(<History accessCode="C" viewOnly={false} onOpen={vi.fn()} onGoHome={() => {}} />);

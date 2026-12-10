@@ -125,6 +125,13 @@ export default function App() {
   // turned out to be exhausted/revoked/unknown out from under them.
   const [gateNotice, setGateNotice] = useState<string | null>(null);
   const [viewOnly, setViewOnly] = useState(() => sessionStorage.getItem(SESSION_VIEW_ONLY_KEY) === '1');
+  // Entering another code over the current one. The current code stays in
+  // session storage until a new one is accepted, so Cancel loses nothing.
+  const [changingCode, setChangingCode] = useState(false);
+  const startChangeCode = useCallback(() => {
+    setGateError(null);
+    setChangingCode(true);
+  }, []);
 
   // A code with no runs left still opens the reports it ran.
   const enterViewOnly = useCallback((code: string) => {
@@ -133,6 +140,7 @@ export default function App() {
     setAccessCode(code);
     setUnlocked(true);
     setViewOnly(true);
+    setChangingCode(false);
     setState(s => ({ ...s, screen: 'history' }));
   }, []);
 
@@ -174,12 +182,15 @@ export default function App() {
       sessionStorage.setItem(SESSION_CODE_KEY, trimmed);
       setAccessCode(trimmed);
       setUnlocked(true);
+      setChangingCode(false);
+      // Out of view-only with a fresh code: straight to a new analysis.
+      if (viewOnly) setState(s => ({ ...s, screen: 'home' }));
     } catch (e) {
       setGateError(errorMessage(e));
     } finally {
       setGateLoading(false);
     }
-  }, [enterViewOnly]);
+  }, [enterViewOnly, viewOnly]);
 
   // ── Admin ───────────────────────────────────────────────────────────
   const [adminAuthed, setAdminAuthed] = useState(false);
@@ -727,10 +738,11 @@ export default function App() {
     );
   }
 
-  if (!unlocked) {
+  if (!unlocked || changingCode) {
     return (
       <>
-        <AccessGate error={gateError} loading={gateLoading} onSubmit={handleSubmitCode} />
+        <AccessGate error={gateError} loading={gateLoading} onSubmit={handleSubmitCode}
+          onCancel={unlocked ? () => { setChangingCode(false); setGateError(null); } : undefined} />
         {gateNotice && <Toast message={gateNotice} onClose={() => setGateNotice(null)} />}
       </>
     );
@@ -743,11 +755,12 @@ export default function App() {
         onGoHome={viewOnly ? openHistory : goHome}
         onFocusSearch={focusSearch}
         onOpenHistory={openHistory}
+        onChangeCode={startChangeCode}
         viewOnly={viewOnly}
       />
 
       {screen === 'home' && viewOnly && (
-        <History accessCode={accessCode} viewOnly onOpen={openStoredReport} onGoHome={openHistory} />
+        <History accessCode={accessCode} viewOnly onOpen={openStoredReport} onGoHome={openHistory} onChangeCode={startChangeCode} />
       )}
 
       {screen === 'home' && !viewOnly && (
@@ -803,7 +816,7 @@ export default function App() {
       )}
 
       {screen === 'history' && (
-        <History accessCode={accessCode} viewOnly={viewOnly} onOpen={openStoredReport} onGoHome={goHome} />
+        <History accessCode={accessCode} viewOnly={viewOnly} onOpen={openStoredReport} onGoHome={goHome} onChangeCode={startChangeCode} />
       )}
     </div>
   );
